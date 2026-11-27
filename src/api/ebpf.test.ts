@@ -119,8 +119,12 @@ describe("eBPF diagnostics helpers", () => {
       kernelRuntime: {
         mapOccupancy: {
           maps: [
-            { entries: 9, maxEntries: 10, supported: true },
+            { entries: 9, maxEntries: 10, supported: true, pressure: "warning" },
             { entries: 1, maxEntries: 10, supported: true },
+            {
+              entries: 10, maxEntries: 10, supported: true, category: "runtime",
+              pressure: "managed", evictionMode: "lru_safe_cache",
+            },
             { entries: 10, maxEntries: 10, supported: true, category: "configured_policy", pressure: "configured" },
             { entries: 0, maxEntries: 0, supported: true, category: "runtime", pressure: "not_applicable" },
             { entries: 0, maxEntries: 0, supported: false, pressure: "recovery_failed" },
@@ -131,8 +135,8 @@ describe("eBPF diagnostics helpers", () => {
       },
     }).kernelRuntime;
     expect(ebpfMapHealth(runtime)).toEqual({
-      total: 7,
-      supported: 2,
+      total: 8,
+      supported: 3,
       configured: 1,
       notApplicable: 2,
       unavailable: 2,

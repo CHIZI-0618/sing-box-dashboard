@@ -131,7 +131,7 @@ export function ebpfMapHealth(runtime: EBPFKernelRuntimeDiagnostics | undefined)
   let unavailable = 0;
   let high = 0;
   for (const map of maps) {
-    if (map.error !== "" || map.pressure === "recovery_failed") {
+    if (map.error !== "" || map.pressure === "recovery_failed" || map.pressure === "unavailable" || map.pressure === "unknown") {
       unavailable++;
       continue;
     }
@@ -149,9 +149,17 @@ export function ebpfMapHealth(runtime: EBPFKernelRuntimeDiagnostics | undefined)
       configured++;
       continue;
     }
+    if (map.category === "unknown") {
+      unavailable++;
+      continue;
+    }
     supported++;
+    // The library interprets occupancy using owner metadata. An LRU safe
+    // cache may normally remain near capacity (pressure=managed), so raw
+    // percentage is only a compatibility fallback for older snapshots.
     const percent = occupancyPercent(map.entries, map.maxEntries);
-    if (percent !== null && percent >= 85) {
+    if (map.pressure === "warning" || map.pressure === "degraded" ||
+        (map.pressure === "" && percent !== null && percent >= 85)) {
       high++;
     }
   }
