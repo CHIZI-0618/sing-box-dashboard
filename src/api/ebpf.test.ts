@@ -178,7 +178,7 @@ describe("eBPF diagnostics helpers", () => {
     expect(ebpfDiagnosticsSchemaVersion(current)).toBe(14);
 
     expect(ebpfDiagnosticsSchemaVersion(create(EBPFDiagnosticsResponseSchema))).toBe(0);
-    expect(SUPPORTED_EBPF_SCHEMA_VERSION).toBe(26);
+    expect(SUPPORTED_EBPF_SCHEMA_VERSION).toBe(27);
   });
 
   it("preserves independent self-bypass lifecycle diagnostics", () => {

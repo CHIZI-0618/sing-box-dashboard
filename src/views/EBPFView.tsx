@@ -567,11 +567,6 @@ function InboundSection(props: {
                 mono
               />
             )}
-            <DataLine
-              label={t("Recovery queue overflows")}
-              value={formatCount(inbound.cgroupRecoveryQueueOverflows, language)}
-              mono
-            />
             <OptionalTime label={t("Last health check")} value={inbound.tcLastHealthCheckAt} />
             <OptionalTime label={t("Last reconcile")} value={inbound.tcLastReconcileAt} />
             {inbound.tcRequiresRebuild && (
@@ -891,6 +886,20 @@ function UDPRuntime(props: {
   return (
     <Card title={t("UDP runtime")}>
       <DataLine label={t("Sessions")} value={formatCount(inbound.udpSessionCount, language)} mono />
+      {inbound.localEnabled && inbound.localDataPlane === "cgroup" && (
+        <>
+          <CounterLine
+            label={t("Kernel ring-buffer drops")}
+            value={inbound.cgroupRecoveryRingbufDrops}
+            previous={props.previous?.cgroupRecoveryRingbufDrops}
+          />
+          <CounterLine
+            label={t("Userspace recovery-queue overflows")}
+            value={inbound.cgroupRecoveryQueueOverflows}
+            previous={props.previous?.cgroupRecoveryQueueOverflows}
+          />
+        </>
+      )}
       {reply && (
         <>
           <DataLine label={t("Reply sockets")} value={formatCount(reply.count, language)} mono />
@@ -938,11 +947,6 @@ function UDPRuntime(props: {
             label={t("Pending release rejected")}
             value={nat.pendingReleaseCapacityRejected}
             previous={props.previous?.udpNAT?.pendingReleaseCapacityRejected}
-          />
-          <CounterLine
-            label={t("Release notification drops")}
-            value={nat.releaseNotificationDrops}
-            previous={props.previous?.udpNAT?.releaseNotificationDrops}
           />
           <CounterLine
             label={t("Redirect admission failures")}
