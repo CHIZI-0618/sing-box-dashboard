@@ -8,6 +8,9 @@ import {
 } from "../gen/daemon/started_service_pb";
 import {
   ebpfDiagnosticsJson,
+  comparableEBPFSample,
+  comparableEBPFSource,
+  ebpfCounterAvailable,
   ebpfMapHealth,
   ebpfMapPressure,
   ebpfInboundHealth,
@@ -29,6 +32,45 @@ function inbound(state: string): EBPFInboundDiagnostics {
 }
 
 describe("eBPF diagnostics helpers", () => {
+  it("resets deltas when a runtime restarts, even if the new counters are higher", () => {
+    const before = create(EBPFInboundDiagnosticsSchema, { instanceID: "one", counters: { tcReturnConflicts: 4n } });
+    const after = create(EBPFInboundDiagnosticsSchema, { instanceID: "two", counters: { tcReturnConflicts: 40n } });
+    expect(comparableEBPFSample(after, before)).toBeUndefined();
+    expect(ebpfTCDegradation(after, before).recentFailures).toBe(0n);
+  });
+
+  it("resets kernel counter deltas when only the backend is replaced", () => {
+    const before = create(EBPFInboundDiagnosticsSchema, { instanceID: "inbound", counters: { tcReturnConflicts: 4n },
+      counterSamples: [{ source: "tc", available: true, instanceID: "old" }] });
+    const after = create(EBPFInboundDiagnosticsSchema, { instanceID: "inbound", counters: { tcReturnConflicts: 40n },
+      counterSamples: [{ source: "tc", available: true, instanceID: "new" }] });
+    expect(comparableEBPFSource(after, before, "tc")).toBeUndefined();
+    expect(ebpfTCDegradation(after, before).recentFailures).toBe(0n);
+  });
+
+  it("does not treat failed counter reads as healthy zeroes or derive deltas across a gap", () => {
+    const before = create(EBPFInboundDiagnosticsSchema, { instanceID: "one", counters: { tcReturnConflicts: 4n },
+      counterSamples: [{ source: "tc", available: false, error: "closed", observedAt: 1000n }] });
+    const after = create(EBPFInboundDiagnosticsSchema, { instanceID: "one", counters: { tcReturnConflicts: 40n },
+      counterSamples: [{ source: "tc", available: true, observedAt: 2000n }] });
+    expect(ebpfCounterAvailable(before, "tcReturnConflicts")).toBe(false);
+    expect(ebpfCounterAvailable(before, "recoveryFailures")).toBe(true);
+    expect(ebpfTCDegradation(before).available).toBe(false);
+    expect(ebpfTCDegradation(before).failures).toBe(0n);
+    expect(ebpfTCDegradation(after, before).recentFailures).toBe(0n);
+    before.state = "normal";
+    before.kernelRuntime = create(EBPFDiagnosticsResponseSchema, { kernelRuntime: { mapOccupancy: { status: "pass",
+      maps: [{ supported: true, maxEntries: 10, entries: 1, pressure: "healthy" }] } } }).kernelRuntime;
+    expect(ebpfInboundHealth(before)).toBe("unverified");
+    expect(ebpfTimelineHealth(before, "healthy")).toBe("unverified");
+  });
+
+  it("keeps a partial scan unavailable even when its error text is absent", () => {
+    const current = create(EBPFInboundDiagnosticsSchema, { state: "normal", kernelRuntime: { mapOccupancy: {
+      status: "pass", maps: [{ entries: 1, maxEntries: 10, supported: true, occupancyMode: "partial_scan" }],
+    } } });
+    expect(ebpfInboundHealth(current)).toBe("unverified");
+  });
   it("exports a single inbound runtime once without mutating the live snapshot", () => {
     const diagnostics = create(EBPFDiagnosticsResponseSchema, {
       inbounds: [{ tag: "ebpf-in", kernelRuntime: { observedAt: 1n } }],
@@ -193,10 +235,12 @@ describe("eBPF diagnostics helpers", () => {
 
   it("reports TC degradation from deltas while retaining lifetime totals", () => {
     const previous = create(EBPFInboundDiagnosticsSchema, {
+      instanceID: "first",
       state: "normal",
       counters: { tcAssignmentUpdateFailures: 4n },
     });
     const current = create(EBPFInboundDiagnosticsSchema, {
+      instanceID: "first",
       state: "recovering",
       counters: { tcAssignmentUpdateFailures: 7n, rewriteFailures: 2n },
     });
@@ -204,14 +248,15 @@ describe("eBPF diagnostics helpers", () => {
       failures: 9n,
       recentFailures: 5n,
       active: true,
+      available: true,
     });
   });
 
   it("keeps return failures historical until their counters increase", () => {
-    const previous = create(EBPFInboundDiagnosticsSchema, { state: "normal", counters: { tcReturnConflicts: 4n } });
-    expect(ebpfTCDegradation(previous, previous)).toEqual({ failures: 4n, recentFailures: 0n, active: false });
-    const current = create(EBPFInboundDiagnosticsSchema, { state: "normal", counters: { tcReturnConflicts: 5n, tcReturnLookupFailures: 1n } });
-    expect(ebpfTCDegradation(current, previous)).toEqual({ failures: 6n, recentFailures: 2n, active: true });
+    const previous = create(EBPFInboundDiagnosticsSchema, { instanceID: "first", state: "normal", counters: { tcReturnConflicts: 4n } });
+    expect(ebpfTCDegradation(previous, previous)).toEqual({ failures: 4n, recentFailures: 0n, active: false, available: true });
+    const current = create(EBPFInboundDiagnosticsSchema, { instanceID: "first", state: "normal", counters: { tcReturnConflicts: 5n, tcReturnLookupFailures: 1n } });
+    expect(ebpfTCDegradation(current, previous)).toEqual({ failures: 6n, recentFailures: 2n, active: true, available: true });
   });
 
   it("uses the response diagnostics schema version", () => {
@@ -221,7 +266,7 @@ describe("eBPF diagnostics helpers", () => {
     expect(ebpfDiagnosticsSchemaVersion(current)).toBe(14);
 
     expect(ebpfDiagnosticsSchemaVersion(create(EBPFDiagnosticsResponseSchema))).toBe(0);
-    expect(SUPPORTED_EBPF_SCHEMA_VERSION).toBe(28);
+    expect(SUPPORTED_EBPF_SCHEMA_VERSION).toBe(29);
   });
 
   it("preserves independent self-bypass lifecycle diagnostics", () => {

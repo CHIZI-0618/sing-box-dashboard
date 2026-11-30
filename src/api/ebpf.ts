@@ -11,7 +11,42 @@ import {
 } from "../gen/daemon/started_service_pb";
 import type { DelayTone } from "./format";
 
-export const SUPPORTED_EBPF_SCHEMA_VERSION = 28;
+export const SUPPORTED_EBPF_SCHEMA_VERSION = 29;
+
+export function comparableEBPFSample(current: EBPFInboundDiagnostics, previous?: EBPFInboundDiagnostics): EBPFInboundDiagnostics | undefined {
+  return current.instanceID !== "" && current.instanceID === previous?.instanceID ? previous : undefined;
+}
+
+export function ebpfCounterSourceAvailable(inbound: EBPFInboundDiagnostics | undefined, source: string): boolean {
+  return inbound !== undefined && !(inbound.counterSamples ?? []).some((sample) => sample.source === source && !sample.available);
+}
+
+function counterSource(key: keyof EBPFCounters): string {
+  return key.startsWith("tc") ? "tc"
+    : key.startsWith("process") ? "process"
+    : key.startsWith("fakeIPICMP") ? "fakeip_icmp"
+    : ["rewriteFailures", "tokenReservationFailures", "sharedIngressFragmentPasses", "sharedEgressFragmentPasses"].includes(key) ? "shared_rewrite" : "";
+}
+
+export function comparableEBPFSource(current: EBPFInboundDiagnostics, previous: EBPFInboundDiagnostics | undefined, source: string): EBPFInboundDiagnostics | undefined {
+  previous = comparableEBPFSample(current, previous);
+  if (!ebpfCounterSourceAvailable(current, source) || !ebpfCounterSourceAvailable(previous, source)) return undefined;
+  const currentSource = current.counterSamples.find((sample) => sample.source === source);
+  const previousSource = previous?.counterSamples.find((sample) => sample.source === source);
+  return currentSource?.instanceID === previousSource?.instanceID ? previous : undefined;
+}
+
+export function ebpfCounterAvailable(inbound: EBPFInboundDiagnostics | undefined, key: keyof EBPFCounters): boolean {
+  return ebpfCounterSourceAvailable(inbound, counterSource(key));
+}
+
+export function ebpfPreviousCounter(current: EBPFInboundDiagnostics, previous: EBPFInboundDiagnostics | undefined, key: keyof EBPFCounters): bigint | undefined {
+  return comparableEBPFSource(current, previous, counterSource(key))?.counters?.[key] as bigint | undefined;
+}
+
+export function ebpfCounterObservedAt(current: EBPFInboundDiagnostics, key: keyof EBPFCounters): bigint {
+  return current.counterSamples.find((sample) => sample.source === counterSource(key))?.observedAt ?? current.observedAt;
+}
 
 export function ebpfDiagnosticsSchemaVersion(diagnostics: EBPFDiagnosticsResponse): number {
   return diagnostics.schemaVersion;
@@ -86,6 +121,7 @@ export interface EBPFTCDegradation {
   failures: bigint;
   recentFailures: bigint;
   active: boolean;
+  available: boolean;
 }
 
 /** Summarize TC/kernel degradation without treating lifetime counters as a new event. */
@@ -94,17 +130,19 @@ export function ebpfTCDegradation(
   previous?: EBPFInboundDiagnostics,
 ): EBPFTCDegradation {
   const counters = inbound.counters;
-  const previousCounters = previous?.counters;
+  previous = comparableEBPFSample(inbound, previous);
   let failures = 0n;
   let recentFailures = 0n;
   for (const key of TC_DEGRADATION_COUNTERS) {
+    if (!ebpfCounterAvailable(inbound, key)) continue;
     const current = (counters?.[key] as bigint | undefined) ?? 0n;
     failures += current;
-    recentFailures += positiveCounterDelta(current, previousCounters?.[key] as bigint | undefined);
+    recentFailures += positiveCounterDelta(current, ebpfPreviousCounter(inbound, previous, key));
   }
   return {
     failures,
     recentFailures,
+    available: !(inbound.counterSamples ?? []).some((sample) => !sample.available),
     active:
       recentFailures > 0n ||
       inbound.tcRequiresRebuild ||
@@ -137,7 +175,7 @@ export function ebpfMapHealth(runtime: EBPFKernelRuntimeDiagnostics | undefined)
   let unavailable = 0;
   let high = 0;
   for (const map of maps) {
-    if (map.error !== "" || map.pressure === "recovery_failed" || map.pressure === "unavailable" || map.pressure === "unknown") {
+    if (map.error !== "" || map.occupancyMode === "partial_scan" || map.pressure === "recovery_failed" || map.pressure === "unavailable" || map.pressure === "unknown") {
       unavailable++;
       continue;
     }
@@ -213,6 +251,7 @@ export function ebpfInboundHealth(inbound: EBPFInboundDiagnostics): EBPFHealthKi
   if (inbound.state === "waiting_for_interface") return "waiting";
   if (inbound.state !== "normal") return "degraded";
   if (inbound.currentIssue !== "") return "degraded";
+  if ((inbound.counterSamples ?? []).some((sample) => !sample.available)) return "unverified";
   return pressure === "clear" ? "healthy" : "unverified";
 }
 
@@ -220,7 +259,8 @@ export function ebpfInboundHealth(inbound: EBPFInboundDiagnostics): EBPFHealthKi
  * the last confirmed map result until another comparable observation exists. */
 export function ebpfTimelineHealth(inbound: EBPFInboundDiagnostics, previous?: EBPFHealthKind): EBPFHealthKind {
   const current = ebpfInboundHealth(inbound);
-  if (current === "unverified" && (previous === "healthy" || previous === "map_pressure")) return previous;
+  if (current === "unverified" && (previous === "map_pressure" ||
+      (previous === "healthy" && !(inbound.counterSamples ?? []).some((sample) => !sample.available)))) return previous;
   return current;
 }
 

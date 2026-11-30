@@ -2,6 +2,12 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import {
   ebpfDiagnosticsJson,
+  comparableEBPFSample,
+  comparableEBPFSource,
+  ebpfCounterAvailable,
+  ebpfCounterObservedAt,
+  ebpfCounterSourceAvailable,
+  ebpfPreviousCounter,
   ebpfInboundHealth,
   ebpfTimelineHealth,
   ebpfHealthChanged,
@@ -106,7 +112,8 @@ export function EBPFView() {
       const additions: DiagnosticEvent[] = [];
       const observedAt = diagnostics.fetchedAt ?? Number(data.inbounds[0]?.observedAt ?? 0n);
       for (const inbound of data.inbounds) {
-        const before = previousHealth.current.get(inbound.tag);
+        const before = comparableEBPFSample(inbound, previousInbounds.current.get(inbound.tag))
+          ? previousHealth.current.get(inbound.tag) : undefined;
         const currentHealth = ebpfTimelineHealth(inbound, before);
         if (ebpfHealthChanged(before, currentHealth)) {
           additions.push({
@@ -200,7 +207,7 @@ export function EBPFView() {
             <InboundSection
               key={inbound.tag}
               inbound={inbound}
-              previous={previous.get(inbound.tag)}
+              previous={comparableEBPFSample(inbound, previous.get(inbound.tag))}
               events={events.filter((event) => event.tag === inbound.tag)}
               showKernelRuntime={data.inbounds.length > 1 || data.kernelRuntime === undefined}
             />
@@ -663,8 +670,7 @@ function InboundSection(props: {
 
         <UDPRuntime inbound={inbound} previous={props.previous} />
         <DataPlaneCounterCard inbound={inbound} previous={props.previous} />
-        <CounterCard counters={inbound.counters} previous={props.previous?.counters}
-          observedAt={inbound.observedAt} previousAt={props.previous?.observedAt} />
+        <CounterCard inbound={inbound} previous={props.previous} />
       </div>
     </div>
   );
@@ -800,19 +806,21 @@ function DataPlaneCounterCard(props: {
   const counters = props.inbound.counters;
   if (!counters) return null;
   const sharedRewrite = counters.sharedIngressFragmentPasses + counters.sharedEgressFragmentPasses;
-  const previousShared = props.previous?.counters
-    ? props.previous.counters.sharedIngressFragmentPasses + props.previous.counters.sharedEgressFragmentPasses
+  const previousTC = comparableEBPFSource(props.inbound, props.previous, "tc");
+  const previousRewrite = comparableEBPFSource(props.inbound, props.previous, "shared_rewrite");
+  const previousShared = previousRewrite?.counters
+    ? previousRewrite.counters.sharedIngressFragmentPasses + previousRewrite.counters.sharedEgressFragmentPasses
     : undefined;
   const recovery = counters.recoveryAttempts + counters.recoverySuccesses + counters.recoveryFailures;
   const fakeIP = counters.fakeIPICMPReplies + counters.fakeIPICMPPassThrough;
   return (
     <Card title={t("Data-plane counters")}>
-      <CounterLine label={t("Local TC fragment passes")} value={counters.tcLocalFragmentPasses} previous={props.previous?.counters?.tcLocalFragmentPasses} />
-      <CounterLine label={t("Shared socket-assignment fragment passes")} value={counters.tcSharedFragmentPasses} previous={props.previous?.counters?.tcSharedFragmentPasses} />
-      <CounterLine label={t("Shared packet-rewrite fragment passes")} value={sharedRewrite} previous={previousShared} />
+      <CounterLine label={t("Local TC fragment passes")} value={counters.tcLocalFragmentPasses} available={ebpfCounterSourceAvailable(props.inbound, "tc")} previous={previousTC?.counters?.tcLocalFragmentPasses} />
+      <CounterLine label={t("Shared socket-assignment fragment passes")} value={counters.tcSharedFragmentPasses} available={ebpfCounterSourceAvailable(props.inbound, "tc")} previous={previousTC?.counters?.tcSharedFragmentPasses} />
+      <CounterLine label={t("Shared packet-rewrite fragment passes")} value={sharedRewrite} available={ebpfCounterSourceAvailable(props.inbound, "shared_rewrite")} previous={ebpfCounterSourceAvailable(props.previous, "shared_rewrite") ? previousShared : undefined} />
       <DataLine label={t("UDP active sessions")} value={formatCount(BigInt(props.inbound.udpNAT?.activeSessions ?? 0), language)} mono />
       <DataLine label={t("Recovery activity")} value={formatCount(recovery, language)} mono />
-      <DataLine label={t("FakeIP ICMP activity")} value={formatCount(fakeIP, language)} mono />
+      <DataLine label={t("FakeIP ICMP activity")} value={ebpfCounterSourceAvailable(props.inbound, "fakeip_icmp") ? formatCount(fakeIP, language) : t("Unavailable")} mono />
       <div className={styles.timelineHint}>{t("Only counters exported by the active backend are shown")}</div>
     </Card>
   );
@@ -826,8 +834,8 @@ function TCDegradation(props: { inbound: EBPFInboundDiagnostics; previous?: EBPF
       label={t("TC degradation")}
       value={
         <span className={styles.counterValue}>
-          <Badge tone={degradation.active ? "medium" : "good"}>
-            {degradation.active ? t("Attention") : t("Normal")}
+          <Badge tone={degradation.active ? "medium" : degradation.available ? "good" : undefined}>
+            {degradation.active ? t("Attention") : degradation.available ? t("Normal") : t("Unavailable")}
           </Badge>
           <span>{formatCount(degradation.failures, language)}</span>
           {degradation.recentFailures > 0n && (
@@ -913,6 +921,7 @@ function UDPRuntime(props: {
   const inbound = props.inbound;
   const reply = inbound.udpReplySockets;
   const nat = inbound.udpNAT;
+  const previousCgroup = comparableEBPFSource(inbound, props.previous, "cgroup");
   return (
     <Card title={t("UDP runtime")}>
       <DataLine label={t("Sessions")} value={formatCount(inbound.udpSessionCount, language)} mono />
@@ -920,8 +929,9 @@ function UDPRuntime(props: {
         <>
           <CounterLine
             label={t("Kernel ring-buffer drops")}
+            available={ebpfCounterSourceAvailable(props.inbound, "cgroup")}
             value={inbound.cgroupRecoveryRingbufDrops}
-            previous={props.previous?.cgroupRecoveryRingbufDrops}
+            previous={previousCgroup?.cgroupRecoveryRingbufDrops}
           />
           <CounterLine
             label={t("Userspace recovery-queue overflows")}
@@ -980,33 +990,39 @@ function UDPRuntime(props: {
           />
           <CounterLine
             label={t("Redirect admission failures")}
+            available={ebpfCounterSourceAvailable(props.inbound, "cgroup")}
             value={nat.redirectAdmissionFailures}
-            previous={props.previous?.udpNAT?.redirectAdmissionFailures}
+            previous={previousCgroup?.udpNAT?.redirectAdmissionFailures}
           />
           <CounterLine
             label={t("UDP token admission failures")}
+            available={ebpfCounterSourceAvailable(props.inbound, "cgroup")}
             value={nat.udpTokenAdmissionFailures}
-            previous={props.previous?.udpNAT?.udpTokenAdmissionFailures}
+            previous={previousCgroup?.udpNAT?.udpTokenAdmissionFailures}
           />
           <CounterLine
             label={t("UDP token reverse failures")}
+            available={ebpfCounterSourceAvailable(props.inbound, "cgroup")}
             value={nat.udpTokenReverseFailures}
-            previous={props.previous?.udpNAT?.udpTokenReverseFailures}
+            previous={previousCgroup?.udpNAT?.udpTokenReverseFailures}
           />
           <CounterLine
             label={t("UDP peer admission failures")}
+            available={ebpfCounterSourceAvailable(props.inbound, "cgroup")}
             value={nat.udpPeerAdmissionFailures}
-            previous={props.previous?.udpNAT?.udpPeerAdmissionFailures}
+            previous={previousCgroup?.udpNAT?.udpPeerAdmissionFailures}
           />
           <CounterLine
             label={t("TCP peer admission failures")}
+            available={ebpfCounterSourceAvailable(props.inbound, "cgroup")}
             value={nat.tcpPeerAdmissionFailures}
-            previous={props.previous?.udpNAT?.tcpPeerAdmissionFailures}
+            previous={previousCgroup?.udpNAT?.tcpPeerAdmissionFailures}
           />
           <CounterLine
             label={t("UDP recovery admission failures")}
+            available={ebpfCounterSourceAvailable(props.inbound, "cgroup")}
             value={nat.udpRecoveryAdmissionFailures}
-            previous={props.previous?.udpNAT?.udpRecoveryAdmissionFailures}
+            previous={previousCgroup?.udpNAT?.udpRecoveryAdmissionFailures}
           />
         </>
       )}
@@ -1014,29 +1030,37 @@ function UDPRuntime(props: {
   );
 }
 
-function CounterCard(props: { counters?: EBPFCounters; previous?: EBPFCounters; observedAt: bigint; previousAt?: bigint }) {
-  const { t } = useI18n();
-  const counters = props.counters;
+function CounterCard(props: { inbound: EBPFInboundDiagnostics; previous?: EBPFInboundDiagnostics }) {
+  const { t, language } = useI18n();
+  const counters = props.inbound.counters;
   if (!counters) {
     return null;
   }
-  const failures = FAILURE_COUNTERS.filter((key) => counters[key] > 0n);
+  const failures = FAILURE_COUNTERS.filter((key) => ebpfCounterAvailable(props.inbound, key) && counters[key] > 0n);
+  const unavailable = props.inbound.counterSamples.filter((sample) => !sample.available);
+  const previous = comparableEBPFSample(props.inbound, props.previous);
   return (
     <Card title={t("Failure counters")}>
       <div className={styles.quiet}>{t("Lifetime totals; only increases since the previous sample indicate recent activity.")}</div>
-      {failures.length === 0 ? (
+      {props.inbound.counterSamples.map((sample) => (
+        <DataLine key={sample.source} label={<code>{sample.source}</code>}
+          value={<span title={sample.error || undefined}>{sample.available ? t("Available") : t("Unavailable")} · {formatDateTime(Number(sample.observedAt), language)}{sample.error && ` · ${sample.error}`}</span>} />
+      ))}
+      {failures.length === 0 && unavailable.length === 0 ? (
         <div className={styles.quiet}>{t("No failures recorded")}</div>
       ) : (
-        failures.map((key) => (
-          <CounterLine
+        failures.map((key) => {
+          const previousValue = ebpfPreviousCounter(props.inbound, previous, key);
+          const previousAt = previous && previousValue !== undefined ? ebpfCounterObservedAt(previous, key) : undefined;
+          return <CounterLine
             key={key}
             label={<code>{key}</code>}
             value={counters[key]}
-            previous={props.previous?.[key]}
+            previous={previousValue}
             failure
-            rate={counterRate(positiveCounterDelta(counters[key], props.previous?.[key]), props.observedAt, props.previousAt)}
-          />
-        ))
+            rate={counterRate(positiveCounterDelta(counters[key], previousValue), ebpfCounterObservedAt(props.inbound, key), previousAt)}
+          />;
+        })
       )}
       <details className={styles.counterDetails}>
         <summary>{t("Traffic and recovery counters")}</summary>
@@ -1046,7 +1070,8 @@ function CounterCard(props: { counters?: EBPFCounters; previous?: EBPFCounters; 
               key={key}
               label={<code>{key}</code>}
               value={counters[key]}
-              previous={props.previous?.[key]}
+              available={ebpfCounterAvailable(props.inbound, key)}
+              previous={ebpfPreviousCounter(props.inbound, previous, key)}
             />
           ))}
         </div>
@@ -1061,8 +1086,10 @@ function CounterLine(props: {
   previous?: bigint;
   rate?: number | null;
   failure?: boolean;
+  available?: boolean;
 }) {
-  const { language } = useI18n();
+  const { language, t } = useI18n();
+  if (props.available === false) return <DataLine label={props.label} value={t("Unavailable")} />;
   const delta = positiveCounterDelta(props.value, props.previous);
   return (
     <DataLine
@@ -1145,9 +1172,10 @@ function MapItem(props: { map: EBPFMapDiagnostics; language: string }) {
   const map = props.map;
   const occupancyRecoveryFailed = map.pressure === "recovery_failed";
   const occupancyNotApplicable = map.pressure === "not_applicable";
+  const collected = map.supported && map.error === "" && map.occupancyMode !== "partial_scan";
   const occupancyConfigured =
-    map.category === "configured_policy" && map.supported && !occupancyRecoveryFailed && !occupancyNotApplicable;
-  const percent = map.supported && !occupancyConfigured ? occupancyPercent(map.entries, map.maxEntries) : null;
+    map.category === "configured_policy" && collected && !occupancyRecoveryFailed && !occupancyNotApplicable;
+  const percent = collected && !occupancyConfigured ? occupancyPercent(map.entries, map.maxEntries) : null;
   return (
     <div className={styles.item}>
       <div className={styles.itemTitle}>
@@ -1180,7 +1208,7 @@ function MapItem(props: { map: EBPFMapDiagnostics; language: string }) {
       <DataLine
         label={t("Entries")}
         value={
-          map.supported
+          collected
             ? `${map.entries.toLocaleString(props.language)} / ${map.maxEntries.toLocaleString(props.language)}`
             : occupancyNotApplicable
               ? t("Not applicable")
@@ -1197,7 +1225,7 @@ function MapItem(props: { map: EBPFMapDiagnostics; language: string }) {
       {map.occupancyReason === "socket_lifetime_managed" && (
         <div className={styles.quiet}>{t("Socket-local storage is released with its socket; entry count cannot be enumerated.")}</div>
       )}
-      {map.entryBreakdown.length > 0 && (
+      {collected && map.entryBreakdown.length > 0 && (
         <details className={styles.counterDetails}>
           <summary>{t("Entry breakdown")}</summary>
           {map.entryBreakdown.map((count) => (
