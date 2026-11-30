@@ -3,6 +3,9 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ebpfDiagnosticsJson,
   ebpfInboundHealth,
+  ebpfTimelineHealth,
+  ebpfHealthChanged,
+  counterRate,
   ebpfMapHealth,
   ebpfTCDegradation,
   ebpfStateTone,
@@ -57,6 +60,12 @@ const FAILURE_COUNTERS: CounterKey[] = [
   "tcReturnUpdateFailures",
   "tcReturnConflicts",
   "tcReturnLookupFailures",
+  "tcReturnFlowMissing",
+  "tcReturnGenerationMismatch",
+  "tcReturnFragmentMissing",
+  "tcReturnFragmentExpired",
+  "processOwnerUpdateFailures",
+  "processMetadataUpdateFailures",
   "tokenReservationFailures",
   "rewriteFailures",
   "sharedReconcileFailures",
@@ -82,6 +91,7 @@ export function EBPFView() {
   const diagnosticQuery = deep ? api.ebpfDeepDiagnostics : api.ebpfDiagnostics;
   const diagnostics = useQuery(diagnosticQuery);
   const previousInbounds = useRef(new Map<string, EBPFInboundDiagnostics>());
+  const previousHealth = useRef(new Map<string, HealthKind>());
   const [events, setEvents] = useState<DiagnosticEvent[]>([]);
 
   useEffect(() => {
@@ -96,10 +106,9 @@ export function EBPFView() {
       const additions: DiagnosticEvent[] = [];
       const observedAt = diagnostics.fetchedAt ?? Number(data.inbounds[0]?.observedAt ?? 0n);
       for (const inbound of data.inbounds) {
-        const before = previousInbounds.current.get(inbound.tag);
-        const currentHealth = ebpfInboundHealth(inbound);
-        const previousHealth = before === undefined ? undefined : ebpfInboundHealth(before);
-        if (before === undefined || previousHealth !== currentHealth) {
+        const before = previousHealth.current.get(inbound.tag);
+        const currentHealth = ebpfTimelineHealth(inbound, before);
+        if (ebpfHealthChanged(before, currentHealth)) {
           additions.push({
             id: `${inbound.tag}/${observedAt}/${currentHealth}`,
             tag: inbound.tag,
@@ -108,6 +117,10 @@ export function EBPFView() {
             message: healthDescription(inbound, currentHealth),
           });
         }
+        previousHealth.current.set(inbound.tag, currentHealth);
+      }
+      for (const tag of previousHealth.current.keys()) {
+        if (!data.inbounds.some((inbound) => inbound.tag === tag)) previousHealth.current.delete(tag);
       }
       if (additions.length > 0) {
         setEvents((current) => [...additions.reverse(), ...current].slice(0, 40));
@@ -189,6 +202,7 @@ export function EBPFView() {
               inbound={inbound}
               previous={previous.get(inbound.tag)}
               events={events.filter((event) => event.tag === inbound.tag)}
+              showKernelRuntime={data.inbounds.length > 1 || data.kernelRuntime === undefined}
             />
           ))}
           {data.kernelRuntime && <KernelRuntimeSection runtime={data.kernelRuntime} />}
@@ -273,10 +287,11 @@ function InboundSection(props: {
   inbound: EBPFInboundDiagnostics;
   previous?: EBPFInboundDiagnostics;
   events: DiagnosticEvent[];
+  showKernelRuntime: boolean;
 }) {
   const { t, language } = useI18n();
   const inbound = props.inbound;
-  const showNotice = inbound.state !== "normal" || inbound.lastError !== "";
+  const showNotice = inbound.state !== "normal" || inbound.currentIssue !== "";
   const showSelfBypassReclaimActivity =
     inbound.localSelfBypassReclaimAttempts > 0n ||
     inbound.localSelfBypassReclaimedSockets > 0n ||
@@ -295,13 +310,13 @@ function InboundSection(props: {
             {inbound.recoveryUnrecoverable && <Badge tone="bad">{t("Rebuild required")}</Badge>}
             {inbound.recoveryPending && <Badge tone="medium">{t("Recovery pending")}</Badge>}
           </div>
-          {inbound.lastError !== "" && <div className={styles.noticeError}>{inbound.lastError}</div>}
+          {inbound.currentIssue !== "" && <div className={styles.noticeError}>{inbound.currentIssue}</div>}
           {inbound.nextRetryAt !== undefined && (
             <OptionalTime label={t("Next retry")} value={inbound.nextRetryAt} />
           )}
         </div>
       )}
-      {inbound.kernelRuntime && <KernelRuntimeSection runtime={inbound.kernelRuntime} />}
+      {props.showKernelRuntime && inbound.kernelRuntime && <KernelRuntimeSection runtime={inbound.kernelRuntime} />}
       <HealthCard inbound={inbound} events={props.events} />
       <div className={styles.cardGrid}>
         <Card
@@ -402,6 +417,17 @@ function InboundSection(props: {
                   value={inbound.localSelfBypassFallbackReason}
                   mono
                 />
+              )}
+              {inbound.localSelfBypassFallbackAttempts.length > 0 && (
+                <details className={styles.counterDetails}>
+                  <summary>{t("Self-bypass fallback attempts")}</summary>
+                  <div className={styles.counterBody}>
+                    {inbound.localSelfBypassFallbackAttempts.map((attempt, index) => (
+                      <DataLine key={index} label={`${attempt.candidate} · ${attempt.stage}`}
+                        value={`${attempt.reason}${attempt.detail ? `: ${attempt.detail}` : ""}`} mono />
+                    ))}
+                  </div>
+                </details>
               )}
               {showSelfBypassReclaimActivity && (
                 <>
@@ -540,6 +566,9 @@ function InboundSection(props: {
               mono
             />
             <DataLine label={t("Network namespace")} value={inbound.tcNetworkNamespace || "-"} mono />
+            <DataLine label={t("Assignment sampled peak")} value={formatCount(inbound.tcAssignmentSampledPeak, language)} mono />
+            <DataLine label={t("Return route sampled peak")} value={formatCount(inbound.tcReturnSampledPeak, language)} mono />
+            <div className={styles.quiet}>{t("Sampled during maintenance; brief peaks may be missed.")}</div>
             <DataLine
               label={t("Return route map")}
               value={inbound.tcReturnSweepUsageKnown ? `${formatCount(inbound.tcReturnSweepEntries, language)} / ${formatCount(inbound.tcReturnSweepCapacity, language)}` : t("Unknown")}
@@ -597,9 +626,9 @@ function InboundSection(props: {
             />
           )}
           {inbound.lastError !== "" && (
-            <DataLine label={t("Last error")} value={inbound.lastError} mono />
+            <DataLine label={t("Last warning (history)")} value={inbound.lastError} mono />
           )}
-          <OptionalTime label={t("Last error time")} value={inbound.lastErrorAt} />
+          <OptionalTime label={t("Last warning time")} value={inbound.lastErrorAt} />
           <OptionalTime label={t("Last recovery")} value={inbound.lastRecoveryAt} />
           <OptionalTime label={t("Next retry")} value={inbound.nextRetryAt} />
         </Card>
@@ -634,7 +663,8 @@ function InboundSection(props: {
 
         <UDPRuntime inbound={inbound} previous={props.previous} />
         <DataPlaneCounterCard inbound={inbound} previous={props.previous} />
-        <CounterCard counters={inbound.counters} previous={props.previous?.counters} />
+        <CounterCard counters={inbound.counters} previous={props.previous?.counters}
+          observedAt={inbound.observedAt} previousAt={props.previous?.observedAt} />
       </div>
     </div>
   );
@@ -984,7 +1014,7 @@ function UDPRuntime(props: {
   );
 }
 
-function CounterCard(props: { counters?: EBPFCounters; previous?: EBPFCounters }) {
+function CounterCard(props: { counters?: EBPFCounters; previous?: EBPFCounters; observedAt: bigint; previousAt?: bigint }) {
   const { t } = useI18n();
   const counters = props.counters;
   if (!counters) {
@@ -993,6 +1023,7 @@ function CounterCard(props: { counters?: EBPFCounters; previous?: EBPFCounters }
   const failures = FAILURE_COUNTERS.filter((key) => counters[key] > 0n);
   return (
     <Card title={t("Failure counters")}>
+      <div className={styles.quiet}>{t("Lifetime totals; only increases since the previous sample indicate recent activity.")}</div>
       {failures.length === 0 ? (
         <div className={styles.quiet}>{t("No failures recorded")}</div>
       ) : (
@@ -1002,6 +1033,8 @@ function CounterCard(props: { counters?: EBPFCounters; previous?: EBPFCounters }
             label={<code>{key}</code>}
             value={counters[key]}
             previous={props.previous?.[key]}
+            failure
+            rate={counterRate(positiveCounterDelta(counters[key], props.previous?.[key]), props.observedAt, props.previousAt)}
           />
         ))
       )}
@@ -1026,6 +1059,8 @@ function CounterLine(props: {
   label: ReactNode;
   value: bigint;
   previous?: bigint;
+  rate?: number | null;
+  failure?: boolean;
 }) {
   const { language } = useI18n();
   const delta = positiveCounterDelta(props.value, props.previous);
@@ -1035,7 +1070,8 @@ function CounterLine(props: {
       value={
         <span className={styles.counterValue}>
           <span>{formatCount(props.value, language)}</span>
-          {delta > 0n && <Badge tone="bad">+{formatCount(delta, language)}</Badge>}
+          {delta > 0n && <Badge tone={props.failure ? "bad" : "neutral"}>+{formatCount(delta, language)}</Badge>}
+          {delta > 0n && props.rate != null && <span>{props.rate.toLocaleString(language, { maximumFractionDigits: 2 })}/s</span>}
         </span>
       }
       mono
@@ -1055,7 +1091,7 @@ function KernelRuntimeSection(props: { runtime: EBPFKernelRuntimeDiagnostics }) 
           <summary>
             {t("Kernel programs")} · {runtime.programs.length}
             {runtime.mapOccupancy && (
-              <Badge tone={runtime.mapOccupancy.status === "degraded" ? "bad" : runtime.mapOccupancy.status === "warning" ? "medium" : "good"}>
+              <Badge tone={runtime.mapOccupancy.status === "degraded" ? "bad" : runtime.mapOccupancy.status === "warning" || runtime.mapOccupancy.status === "unknown" ? "medium" : "good"}>
                 {mapHealth.total === 0 ? t("Unknown") : `${mapHealth.supported}/${mapHealth.total}`}
               </Badge>
             )}
@@ -1121,7 +1157,7 @@ function MapItem(props: { map: EBPFMapDiagnostics; language: string }) {
           {map.pressure !== "" && (
             <Badge
               tone={
-                map.pressure === "healthy"
+                map.pressure === "healthy" || map.pressure === "managed"
                   ? "good"
                   : map.pressure === "warning"
                     ? "medium"
@@ -1138,6 +1174,8 @@ function MapItem(props: { map: EBPFMapDiagnostics; language: string }) {
       <DataLine label="ID" value={map.id} mono />
       {map.occupancyMode !== "" && <DataLine label={t("Occupancy mode")} value={map.occupancyMode} mono />}
       {map.evictionMode !== "" && <DataLine label={t("Eviction mode")} value={map.evictionMode} mono />}
+      {map.allocationMode !== "" && <DataLine label={t("Allocation mode")} value={map.allocationMode} mono />}
+      {map.occupancyReason !== "" && <DataLine label={t("Occupancy reason")} value={map.occupancyReason} mono />}
       {map.admissionCritical && <DataLine label={t("Admission critical")} value={t("Yes")} />}
       <DataLine
         label={t("Entries")}
@@ -1155,6 +1193,17 @@ function MapItem(props: { map: EBPFMapDiagnostics; language: string }) {
           <div className={styles.occupancyBar} style={{ width: `${percent}%` }} />
           <span>{percent.toFixed(percent < 10 ? 1 : 0)}%</span>
         </div>
+      )}
+      {map.occupancyReason === "socket_lifetime_managed" && (
+        <div className={styles.quiet}>{t("Socket-local storage is released with its socket; entry count cannot be enumerated.")}</div>
+      )}
+      {map.entryBreakdown.length > 0 && (
+        <details className={styles.counterDetails}>
+          <summary>{t("Entry breakdown")}</summary>
+          {map.entryBreakdown.map((count) => (
+            <DataLine key={count.kind} label={count.kind} value={count.entries.toLocaleString(props.language)} mono />
+          ))}
+        </details>
       )}
       {map.error !== "" && !occupancyNotApplicable && (
         <div className={styles.warningInline}>{map.error}</div>

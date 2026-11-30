@@ -11,6 +11,9 @@ import {
   ebpfMapHealth,
   ebpfMapPressure,
   ebpfInboundHealth,
+  ebpfTimelineHealth,
+  ebpfHealthChanged,
+  counterRate,
   ebpfTCDegradation,
   ebpfDiagnosticsSchemaVersion,
   SUPPORTED_EBPF_SCHEMA_VERSION,
@@ -26,6 +29,42 @@ function inbound(state: string): EBPFInboundDiagnostics {
 }
 
 describe("eBPF diagnostics helpers", () => {
+  it("exports a single inbound runtime once without mutating the live snapshot", () => {
+    const diagnostics = create(EBPFDiagnosticsResponseSchema, {
+      inbounds: [{ tag: "ebpf-in", kernelRuntime: { observedAt: 1n } }],
+      kernelRuntime: { observedAt: 1n },
+    });
+    const exported = JSON.parse(ebpfDiagnosticsJson(diagnostics));
+    expect(exported.kernelRuntime.observedAt).toBe("1");
+    expect(exported.inbounds[0].kernelRuntime).toBeUndefined();
+    expect(diagnostics.inbounds[0].kernelRuntime).toBeDefined();
+  });
+
+  it("does not turn depth changes into timeline failures or recovery", () => {
+    const light = create(EBPFInboundDiagnosticsSchema, { state: "normal" });
+    expect(ebpfTimelineHealth(light, "healthy")).toBe("healthy");
+    expect(ebpfTimelineHealth(light, "map_pressure")).toBe("map_pressure");
+    expect(ebpfHealthChanged("unverified", "healthy")).toBe(false);
+    expect(ebpfHealthChanged("map_pressure", "healthy")).toBe(true);
+    expect(ebpfTimelineHealth(create(EBPFInboundDiagnosticsSchema, { state: "recovering" }), "map_pressure")).toBe("recovering");
+  });
+
+  it("keeps historical warnings and lifetime counters out of current health", () => {
+    const current = create(EBPFInboundDiagnosticsSchema, { state: "normal", lastError: "old warning",
+      counters: { processMetadataUpdateFailures: 10n } });
+    expect(ebpfInboundHealth(current)).toBe("unverified");
+    expect(ebpfTCDegradation(current, current).active).toBe(false);
+    current.currentIssue = "tc_maintenance_failed";
+    expect(ebpfInboundHealth(current)).toBe("degraded");
+  });
+
+  it("calculates rates only over comparable samples", () => {
+    expect(counterRate(5n, 2000n, 1000n)).toBe(5);
+    expect(counterRate(5n, 1000n, 1000n)).toBeNull();
+    expect(counterRate(5n, 2000n, undefined)).toBeNull();
+    expect(counterRate(BigInt(Number.MAX_SAFE_INTEGER) + 1n, 2000n, 1000n)).toBeNull();
+  });
+
   it("does not report recovery when a deep pressure snapshot is followed by lightweight data", () => {
     const pressure = create(EBPFInboundDiagnosticsSchema, {
       state: "normal",
@@ -182,7 +221,7 @@ describe("eBPF diagnostics helpers", () => {
     expect(ebpfDiagnosticsSchemaVersion(current)).toBe(14);
 
     expect(ebpfDiagnosticsSchemaVersion(create(EBPFDiagnosticsResponseSchema))).toBe(0);
-    expect(SUPPORTED_EBPF_SCHEMA_VERSION).toBe(27);
+    expect(SUPPORTED_EBPF_SCHEMA_VERSION).toBe(28);
   });
 
   it("preserves independent self-bypass lifecycle diagnostics", () => {

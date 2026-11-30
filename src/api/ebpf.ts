@@ -1,4 +1,4 @@
-import { toJsonString } from "@bufbuild/protobuf";
+import { clone, toJsonString } from "@bufbuild/protobuf";
 
 import type {
   EBPFCounters,
@@ -11,14 +11,18 @@ import {
 } from "../gen/daemon/started_service_pb";
 import type { DelayTone } from "./format";
 
-export const SUPPORTED_EBPF_SCHEMA_VERSION = 27;
+export const SUPPORTED_EBPF_SCHEMA_VERSION = 28;
 
 export function ebpfDiagnosticsSchemaVersion(diagnostics: EBPFDiagnosticsResponse): number {
   return diagnostics.schemaVersion;
 }
 
 export function ebpfDiagnosticsJson(diagnostics: EBPFDiagnosticsResponse): string {
-  return toJsonString(EBPFDiagnosticsResponseSchema, diagnostics, {
+  const exported = clone(EBPFDiagnosticsResponseSchema, diagnostics);
+  if (exported.inbounds.length === 1 && exported.kernelRuntime !== undefined) {
+    exported.inbounds[0].kernelRuntime = undefined;
+  }
+  return toJsonString(EBPFDiagnosticsResponseSchema, exported, {
     alwaysEmitImplicit: true,
     prettySpaces: 2,
   });
@@ -74,6 +78,8 @@ const TC_DEGRADATION_COUNTERS: (keyof EBPFCounters)[] = [
   "rewriteFailures",
   "sharedReconcileFailures",
   "recoveryFailures",
+  "processOwnerUpdateFailures",
+  "processMetadataUpdateFailures",
 ];
 
 export interface EBPFTCDegradation {
@@ -206,7 +212,27 @@ export function ebpfInboundHealth(inbound: EBPFInboundDiagnostics): EBPFHealthKi
   if (inbound.localUdpState === "timeout_fallback") return "degraded";
   if (inbound.state === "waiting_for_interface") return "waiting";
   if (inbound.state !== "normal") return "degraded";
+  if (inbound.currentIssue !== "") return "degraded";
   return pressure === "clear" ? "healthy" : "unverified";
+}
+
+/** Changing collection depth is not evidence of a runtime transition. Keep
+ * the last confirmed map result until another comparable observation exists. */
+export function ebpfTimelineHealth(inbound: EBPFInboundDiagnostics, previous?: EBPFHealthKind): EBPFHealthKind {
+  const current = ebpfInboundHealth(inbound);
+  if (current === "unverified" && (previous === "healthy" || previous === "map_pressure")) return previous;
+  return current;
+}
+
+export function ebpfHealthChanged(previous: EBPFHealthKind | undefined, current: EBPFHealthKind): boolean {
+  if ((previous === "healthy" && current === "unverified") ||
+      (previous === "unverified" && current === "healthy")) return false;
+  return previous !== current;
+}
+
+export function counterRate(delta: bigint, observedAt: bigint, previousAt: bigint | undefined): number | null {
+  if (previousAt === undefined || observedAt <= previousAt || delta > BigInt(Number.MAX_SAFE_INTEGER)) return null;
+  return Number(delta) * 1000 / Number(observedAt - previousAt);
 }
 
 export function unixMillis(value: bigint | undefined): number | null {
