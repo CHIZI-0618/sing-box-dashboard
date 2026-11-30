@@ -11,7 +11,7 @@ import {
 } from "../gen/daemon/started_service_pb";
 import type { DelayTone } from "./format";
 
-export const SUPPORTED_EBPF_SCHEMA_VERSION = 29;
+export const SUPPORTED_EBPF_SCHEMA_VERSION = 30;
 
 export function comparableEBPFSample(current: EBPFInboundDiagnostics, previous?: EBPFInboundDiagnostics): EBPFInboundDiagnostics | undefined {
   return current.instanceID !== "" && current.instanceID === previous?.instanceID ? previous : undefined;
@@ -145,7 +145,7 @@ export function ebpfTCDegradation(
     available: !(inbound.counterSamples ?? []).some((sample) => !sample.available),
     active:
       recentFailures > 0n ||
-      inbound.tcRequiresRebuild ||
+      inbound.tc?.requiresRebuild ||
       inbound.state === "recovering" ||
       inbound.state === "needs_attention",
   };
@@ -226,7 +226,7 @@ export function ebpfMapPressure(runtime: EBPFKernelRuntimeDiagnostics | undefine
 export type EBPFHealthKind =
   | "healthy"
   | "unverified"
-	| "waiting"
+  | "waiting"
   | "degraded"
   | "recovering"
   | "policy_pending"
@@ -235,24 +235,30 @@ export type EBPFHealthKind =
   | "udp_recovery_failed";
 
 export function ebpfInboundHealth(inbound: EBPFInboundDiagnostics): EBPFHealthKind {
-  if (inbound.recoveryUnrecoverable || inbound.localUdpState === "recovery_degraded") {
-    return inbound.localUdpState === "recovery_degraded" ? "udp_recovery_failed" : "attachment_lost";
+  if (inbound.recovery?.unrecoverable || inbound.udp?.state === "recovery_degraded") {
+    return inbound.udp?.state === "recovery_degraded" ? "udp_recovery_failed" : "attachment_lost";
   }
-  if (inbound.tcRequiresRebuild || inbound.tcHealthStatus === "lost") return "attachment_lost";
-  if (inbound.recoveryPending || inbound.state === "recovering") return "recovering";
-  if (inbound.localBypassRuleSet?.pending || inbound.sharedBypassRuleSet?.pending ||
-      (inbound.policyEpoch !== undefined && !inbound.policyEpoch.converged)) return "policy_pending";
+  if (inbound.tc?.requiresRebuild || inbound.tc?.healthStatus === "lost") return "attachment_lost";
+  if (inbound.recovery?.pending || inbound.state === "recovering") return "recovering";
+  if (inbound.local?.bypassRuleSet?.pending || inbound.shared?.bypassRuleSet?.pending ||
+      (inbound.policy?.epoch !== undefined && !inbound.policy?.epoch.converged)) return "policy_pending";
   const pressure = ebpfMapPressure(inbound.kernelRuntime);
-  if (pressure === "high" || inbound.tcAssignmentSweepPressure || inbound.localUdpState === "map_pressure") return "map_pressure";
+  if (pressure === "high" || inbound.tc?.assignment?.pressure || inbound.udp?.state === "map_pressure") return "map_pressure";
   // release_notification is the full socket-release path; only the timeout
   // path is a fallback. A missing interface is expected for optional
   // downstream/hotspot attachments and is shown as waiting below.
-  if (inbound.localUdpState === "timeout_fallback") return "degraded";
+  if (inbound.udp?.state === "timeout_fallback") return "degraded";
   if (inbound.state === "waiting_for_interface") return "waiting";
   if (inbound.state !== "normal") return "degraded";
-  if (inbound.currentIssue !== "") return "degraded";
+  if (inbound.recovery?.currentIssue) return "degraded";
+  if (!ebpfRuntimeGroupsAvailable(inbound)) return "unverified";
   if ((inbound.counterSamples ?? []).some((sample) => !sample.available)) return "unverified";
   return pressure === "clear" ? "healthy" : "unverified";
+}
+
+function ebpfRuntimeGroupsAvailable(inbound: EBPFInboundDiagnostics): boolean {
+  return !!(inbound.local && inbound.shared && inbound.selfBypass && inbound.tc &&
+    inbound.udp && inbound.recovery && inbound.policy);
 }
 
 /** Changing collection depth is not evidence of a runtime transition. Keep
@@ -260,7 +266,8 @@ export function ebpfInboundHealth(inbound: EBPFInboundDiagnostics): EBPFHealthKi
 export function ebpfTimelineHealth(inbound: EBPFInboundDiagnostics, previous?: EBPFHealthKind): EBPFHealthKind {
   const current = ebpfInboundHealth(inbound);
   if (current === "unverified" && (previous === "map_pressure" ||
-      (previous === "healthy" && !(inbound.counterSamples ?? []).some((sample) => !sample.available)))) return previous;
+      (previous === "healthy" && ebpfRuntimeGroupsAvailable(inbound) &&
+        !(inbound.counterSamples ?? []).some((sample) => !sample.available)))) return previous;
   return current;
 }
 

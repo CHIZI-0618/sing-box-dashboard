@@ -216,6 +216,7 @@ export const TRANSLATIONS = {
   "Unknown": { "zh-Hans": "未知", "zh-Hant": "未知", "fa": "ناشناخته", "ru": "Неизвестно" },
   "Runtime Diagnostics": { "zh-Hans": "运行诊断", "zh-Hant": "執行診斷", "fa": "عیب‌یابی زمان اجرا", "ru": "Диагностика среды выполнения" },
   "eBPF Diagnostics": { "zh-Hans": "eBPF 诊断", "zh-Hant": "eBPF 診斷", "fa": "عیب‌یابی eBPF", "ru": "Диагностика eBPF" },
+  "Unsupported eBPF diagnostics schema: {version} (expected {expected})": { "zh-Hans": "不支持的 eBPF 诊断版本：{version}（需要 {expected}）", "zh-Hant": "不支援的 eBPF 診斷版本：{version}（需要 {expected}）", "fa": "نسخه طرح عیب‌یابی eBPF پشتیبانی نمی‌شود: {version} (مورد انتظار {expected})", "ru": "Неподдерживаемая версия схемы диагностики eBPF: {version} (ожидается {expected})" },
   "Refresh eBPF diagnostics": { "zh-Hans": "刷新 eBPF 诊断", "zh-Hant": "重新整理 eBPF 診斷", "fa": "بازخوانی عیب‌یابی eBPF", "ru": "Обновить диагностику eBPF" },
   "Copy diagnostics JSON": { "zh-Hans": "复制诊断 JSON", "zh-Hant": "複製診斷 JSON", "fa": "کپی JSON عیب‌یابی", "ru": "Копировать JSON диагностики" },
   "Collected at {time}": { "zh-Hans": "采集于 {time}", "zh-Hant": "擷取於 {time}", "fa": "گردآوری‌شده در {time}", "ru": "Собрано в {time}" },

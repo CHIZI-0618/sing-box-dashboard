@@ -1,4 +1,4 @@
-import { create } from "@bufbuild/protobuf";
+import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -31,27 +31,52 @@ function inbound(state: string): EBPFInboundDiagnostics {
   return { state } as EBPFInboundDiagnostics;
 }
 
+function inboundSample(fields: MessageInitShape<typeof EBPFInboundDiagnosticsSchema>): EBPFInboundDiagnostics {
+  const defaults = create(EBPFInboundDiagnosticsSchema, {
+    local: {}, shared: {}, selfBypass: {}, tc: {}, udp: {}, recovery: {}, policy: {},
+  });
+  const result = create(EBPFInboundDiagnosticsSchema, fields);
+  return {
+    ...result,
+    local: result.local ?? defaults.local,
+    shared: result.shared ?? defaults.shared,
+    selfBypass: result.selfBypass ?? defaults.selfBypass,
+    tc: result.tc ?? defaults.tc,
+    udp: result.udp ?? defaults.udp,
+    recovery: result.recovery ?? defaults.recovery,
+    policy: result.policy ?? defaults.policy,
+  };
+}
+
 describe("eBPF diagnostics helpers", () => {
+  it("does not infer health or recovery from missing runtime groups", () => {
+    const current = create(EBPFInboundDiagnosticsSchema, { state: "normal", kernelRuntime: {
+      mapOccupancy: { status: "pass", maps: [{ supported: true, pressure: "healthy", entries: 1, maxEntries: 10 }] },
+    } });
+    expect(ebpfInboundHealth(current)).toBe("unverified");
+    expect(ebpfTimelineHealth(current, "healthy")).toBe("unverified");
+    expect(ebpfTimelineHealth(current, "map_pressure")).toBe("map_pressure");
+  });
   it("resets deltas when a runtime restarts, even if the new counters are higher", () => {
-    const before = create(EBPFInboundDiagnosticsSchema, { instanceID: "one", counters: { tcReturnConflicts: 4n } });
-    const after = create(EBPFInboundDiagnosticsSchema, { instanceID: "two", counters: { tcReturnConflicts: 40n } });
+    const before = inboundSample({ instanceID: "one", counters: { tcReturnConflicts: 4n } });
+    const after = inboundSample({ instanceID: "two", counters: { tcReturnConflicts: 40n } });
     expect(comparableEBPFSample(after, before)).toBeUndefined();
     expect(ebpfTCDegradation(after, before).recentFailures).toBe(0n);
   });
 
   it("resets kernel counter deltas when only the backend is replaced", () => {
-    const before = create(EBPFInboundDiagnosticsSchema, { instanceID: "inbound", counters: { tcReturnConflicts: 4n },
+    const before = inboundSample({ instanceID: "inbound", counters: { tcReturnConflicts: 4n },
       counterSamples: [{ source: "tc", available: true, instanceID: "old" }] });
-    const after = create(EBPFInboundDiagnosticsSchema, { instanceID: "inbound", counters: { tcReturnConflicts: 40n },
+    const after = inboundSample({ instanceID: "inbound", counters: { tcReturnConflicts: 40n },
       counterSamples: [{ source: "tc", available: true, instanceID: "new" }] });
     expect(comparableEBPFSource(after, before, "tc")).toBeUndefined();
     expect(ebpfTCDegradation(after, before).recentFailures).toBe(0n);
   });
 
   it("does not treat failed counter reads as healthy zeroes or derive deltas across a gap", () => {
-    const before = create(EBPFInboundDiagnosticsSchema, { instanceID: "one", counters: { tcReturnConflicts: 4n },
+    const before = inboundSample({ instanceID: "one", counters: { tcReturnConflicts: 4n },
       counterSamples: [{ source: "tc", available: false, error: "closed", observedAt: 1000n }] });
-    const after = create(EBPFInboundDiagnosticsSchema, { instanceID: "one", counters: { tcReturnConflicts: 40n },
+    const after = inboundSample({ instanceID: "one", counters: { tcReturnConflicts: 40n },
       counterSamples: [{ source: "tc", available: true, observedAt: 2000n }] });
     expect(ebpfCounterAvailable(before, "tcReturnConflicts")).toBe(false);
     expect(ebpfCounterAvailable(before, "recoveryFailures")).toBe(true);
@@ -66,7 +91,7 @@ describe("eBPF diagnostics helpers", () => {
   });
 
   it("keeps a partial scan unavailable even when its error text is absent", () => {
-    const current = create(EBPFInboundDiagnosticsSchema, { state: "normal", kernelRuntime: { mapOccupancy: {
+    const current = inboundSample({ state: "normal", kernelRuntime: { mapOccupancy: {
       status: "pass", maps: [{ entries: 1, maxEntries: 10, supported: true, occupancyMode: "partial_scan" }],
     } } });
     expect(ebpfInboundHealth(current)).toBe("unverified");
@@ -83,20 +108,20 @@ describe("eBPF diagnostics helpers", () => {
   });
 
   it("does not turn depth changes into timeline failures or recovery", () => {
-    const light = create(EBPFInboundDiagnosticsSchema, { state: "normal" });
+    const light = inboundSample({ state: "normal" });
     expect(ebpfTimelineHealth(light, "healthy")).toBe("healthy");
     expect(ebpfTimelineHealth(light, "map_pressure")).toBe("map_pressure");
     expect(ebpfHealthChanged("unverified", "healthy")).toBe(false);
     expect(ebpfHealthChanged("map_pressure", "healthy")).toBe(true);
-    expect(ebpfTimelineHealth(create(EBPFInboundDiagnosticsSchema, { state: "recovering" }), "map_pressure")).toBe("recovering");
+    expect(ebpfTimelineHealth(inboundSample({ state: "recovering" }), "map_pressure")).toBe("recovering");
   });
 
   it("keeps historical warnings and lifetime counters out of current health", () => {
-    const current = create(EBPFInboundDiagnosticsSchema, { state: "normal", lastError: "old warning",
+    const current = inboundSample({ state: "normal", recovery: { lastError: "old warning" },
       counters: { processMetadataUpdateFailures: 10n } });
     expect(ebpfInboundHealth(current)).toBe("unverified");
     expect(ebpfTCDegradation(current, current).active).toBe(false);
-    current.currentIssue = "tc_maintenance_failed";
+    current.recovery!.currentIssue = "tc_maintenance_failed";
     expect(ebpfInboundHealth(current)).toBe("degraded");
   });
 
@@ -108,12 +133,12 @@ describe("eBPF diagnostics helpers", () => {
   });
 
   it("does not report recovery when a deep pressure snapshot is followed by lightweight data", () => {
-    const pressure = create(EBPFInboundDiagnosticsSchema, {
+    const pressure = inboundSample({
       state: "normal",
       kernelRuntime: { mapOccupancy: { status: "warning", maps: [{ entries: 9, maxEntries: 10, supported: true }] } },
     });
-    const lightweight = create(EBPFInboundDiagnosticsSchema, { state: "normal" });
-    const recovered = create(EBPFInboundDiagnosticsSchema, {
+    const lightweight = inboundSample({ state: "normal" });
+    const recovered = inboundSample({
       state: "normal",
       kernelRuntime: { mapOccupancy: { status: "pass", maps: [{ entries: 2, maxEntries: 10, supported: true }] } },
     });
@@ -131,20 +156,20 @@ describe("eBPF diagnostics helpers", () => {
       { status: "pass", maps: [{ entries: 0, maxEntries: 10, supported: true, error: "lookup failed" }] },
       { status: "pass", maps: [{ supported: false, pressure: "unavailable" }] },
     ]) {
-      const current = create(EBPFInboundDiagnosticsSchema, { state: "normal", kernelRuntime: { mapOccupancy } });
+      const current = inboundSample({ state: "normal", kernelRuntime: { mapOccupancy } });
       expect(ebpfMapPressure(current.kernelRuntime)).toBe("unavailable");
       expect(ebpfInboundHealth(current)).toBe("unverified");
     }
   });
 
   it("retains lightweight pressure and real failures without requiring a deep scan", () => {
-    expect(ebpfInboundHealth(create(EBPFInboundDiagnosticsSchema, { state: "normal", tcAssignmentSweepPressure: true }))).toBe("map_pressure");
-    expect(ebpfInboundHealth(create(EBPFInboundDiagnosticsSchema, { state: "normal", tcRequiresRebuild: true }))).toBe("attachment_lost");
-    expect(ebpfInboundHealth(create(EBPFInboundDiagnosticsSchema, { state: "recovering" }))).toBe("recovering");
+    expect(ebpfInboundHealth(inboundSample({ state: "normal", tc: { assignment: { pressure: true } } }))).toBe("map_pressure");
+    expect(ebpfInboundHealth(inboundSample({ state: "normal", tc: { requiresRebuild: true } }))).toBe("attachment_lost");
+    expect(ebpfInboundHealth(inboundSample({ state: "recovering" }))).toBe("recovering");
   });
 
   it("does not classify configured or inapplicable maps as missing measurements", () => {
-    const current = create(EBPFInboundDiagnosticsSchema, { state: "normal", kernelRuntime: { mapOccupancy: { status: "pass", maps: [
+    const current = inboundSample({ state: "normal", kernelRuntime: { mapOccupancy: { status: "pass", maps: [
       { category: "configured_policy", supported: true, pressure: "configured", entries: 10, maxEntries: 10 },
       { supported: false, pressure: "not_applicable" },
     ] } } });
@@ -160,12 +185,12 @@ describe("eBPF diagnostics helpers", () => {
 
   it("distinguishes healthy UDP release and waiting interfaces from fallback", () => {
     const pass = { mapOccupancy: { status: "pass", maps: [{ supported: true, pressure: "healthy", entries: 1, maxEntries: 10 }] } };
-    const health = (fields: object) => ebpfInboundHealth(create(EBPFInboundDiagnosticsSchema, { kernelRuntime: pass, ...fields }));
-    expect(health({ state: "normal", localUdpState: "release_notification" })).toBe("healthy");
-    expect(health({ state: "normal", localUdpState: "socket_release" })).toBe("healthy");
-    expect(health({ state: "normal", localUdpState: "timeout_fallback" })).toBe("degraded");
+    const health = (fields: object) => ebpfInboundHealth(inboundSample({ kernelRuntime: pass, ...fields }));
+    expect(health({ state: "normal", udp: { state: "release_notification" } })).toBe("healthy");
+    expect(health({ state: "normal", udp: { state: "socket_release" } })).toBe("healthy");
+    expect(health({ state: "normal", udp: { state: "timeout_fallback" } })).toBe("degraded");
     expect(health({ state: "waiting_for_interface" })).toBe("waiting");
-    expect(health({ state: "waiting_for_interface", localUdpState: "timeout_fallback" })).toBe("degraded");
+    expect(health({ state: "waiting_for_interface", udp: { state: "timeout_fallback" } })).toBe("degraded");
     expect(health({ state: "needs_attention" })).toBe("degraded");
   });
 
@@ -234,12 +259,12 @@ describe("eBPF diagnostics helpers", () => {
   });
 
   it("reports TC degradation from deltas while retaining lifetime totals", () => {
-    const previous = create(EBPFInboundDiagnosticsSchema, {
+    const previous = inboundSample({
       instanceID: "first",
       state: "normal",
       counters: { tcAssignmentUpdateFailures: 4n },
     });
-    const current = create(EBPFInboundDiagnosticsSchema, {
+    const current = inboundSample({
       instanceID: "first",
       state: "recovering",
       counters: { tcAssignmentUpdateFailures: 7n, rewriteFailures: 2n },
@@ -253,9 +278,9 @@ describe("eBPF diagnostics helpers", () => {
   });
 
   it("keeps return failures historical until their counters increase", () => {
-    const previous = create(EBPFInboundDiagnosticsSchema, { instanceID: "first", state: "normal", counters: { tcReturnConflicts: 4n } });
+    const previous = inboundSample({ instanceID: "first", state: "normal", counters: { tcReturnConflicts: 4n } });
     expect(ebpfTCDegradation(previous, previous)).toEqual({ failures: 4n, recentFailures: 0n, active: false, available: true });
-    const current = create(EBPFInboundDiagnosticsSchema, { instanceID: "first", state: "normal", counters: { tcReturnConflicts: 5n, tcReturnLookupFailures: 1n } });
+    const current = inboundSample({ instanceID: "first", state: "normal", counters: { tcReturnConflicts: 5n, tcReturnLookupFailures: 1n } });
     expect(ebpfTCDegradation(current, previous)).toEqual({ failures: 6n, recentFailures: 2n, active: true, available: true });
   });
 
@@ -266,39 +291,27 @@ describe("eBPF diagnostics helpers", () => {
     expect(ebpfDiagnosticsSchemaVersion(current)).toBe(14);
 
     expect(ebpfDiagnosticsSchemaVersion(create(EBPFDiagnosticsResponseSchema))).toBe(0);
-    expect(SUPPORTED_EBPF_SCHEMA_VERSION).toBe(29);
+    expect(SUPPORTED_EBPF_SCHEMA_VERSION).toBe(30);
   });
 
   it("preserves independent self-bypass lifecycle diagnostics", () => {
     const diagnostics = create(EBPFDiagnosticsResponseSchema, {
-      inbounds: [create(EBPFInboundDiagnosticsSchema, {
-        localSelfBypassDecision: "direct_tgid",
-        localSelfBypassProducer: "none",
-        localSelfBypassVisibility: "direct_tgid",
-        localSelfBypassCleanup: "none",
-        localSelfBypassReclaim: "none",
-        localSelfBypassAttachment: "none",
-        localSelfBypassReclaimAttempts: 3n,
-        localSelfBypassReclaimedSockets: 2n,
-        localSelfBypassReclaimFailures: 1n,
-        localSelfBypassReclaimLastAt: 1_700_000_000_000n,
-        localSelfBypassStorageFailures: 4n,
-        localSelfBypassCookieFallbacks: 5n,
+      inbounds: [inboundSample({
+      selfBypass: {
+        decision: "direct_tgid", producer: "none", visibility: "direct_tgid",
+        cleanup: "none", reclaim: "none", attachment: "none",
+        reclaimAttempts: 3n, reclaimedSockets: 2n, reclaimFailures: 1n,
+        reclaimLastAt: 1_700_000_000_000n, storageFailures: 4n, cookieFallbacks: 5n,
+      },
       })],
     });
     expect(JSON.parse(ebpfDiagnosticsJson(diagnostics)).inbounds[0]).toMatchObject({
-      localSelfBypassDecision: "direct_tgid",
-      localSelfBypassProducer: "none",
-      localSelfBypassVisibility: "direct_tgid",
-      localSelfBypassCleanup: "none",
-      localSelfBypassReclaim: "none",
-      localSelfBypassAttachment: "none",
-      localSelfBypassReclaimAttempts: "3",
-      localSelfBypassReclaimedSockets: "2",
-      localSelfBypassReclaimFailures: "1",
-      localSelfBypassReclaimLastAt: "1700000000000",
-      localSelfBypassStorageFailures: "4",
-      localSelfBypassCookieFallbacks: "5",
+    selfBypass: {
+      decision: "direct_tgid", producer: "none", visibility: "direct_tgid",
+      cleanup: "none", reclaim: "none", attachment: "none",
+      reclaimAttempts: "3", reclaimedSockets: "2", reclaimFailures: "1",
+      reclaimLastAt: "1700000000000", storageFailures: "4", cookieFallbacks: "5",
+    },
     });
   });
 
@@ -306,11 +319,9 @@ describe("eBPF diagnostics helpers", () => {
     const large = BigInt(Number.MAX_SAFE_INTEGER) + 123n;
     const diagnostics = create(EBPFDiagnosticsResponseSchema, {
       inbounds: [
-        create(EBPFInboundDiagnosticsSchema, {
+        inboundSample({
           tag: "ebpf-in",
-          localBypassRuleSet: {
-            policyVersion: large,
-          },
+      local: { bypassRuleSet: { policyVersion: large } },
         }),
       ],
     });
@@ -319,7 +330,7 @@ describe("eBPF diagnostics helpers", () => {
       inbounds: [
         {
           tag: "ebpf-in",
-          localBypassRuleSet: { policyVersion: large.toString() },
+      local: { bypassRuleSet: { policyVersion: large.toString() } },
         },
       ],
     });

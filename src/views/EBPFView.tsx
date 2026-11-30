@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import {
   ebpfDiagnosticsJson,
+  SUPPORTED_EBPF_SCHEMA_VERSION,
   comparableEBPFSample,
   comparableEBPFSource,
   ebpfCounterAvailable,
@@ -108,7 +109,7 @@ export function EBPFView() {
   const data = diagnostics.data;
   const previous = previousInbounds.current;
   useEffect(() => {
-    if (diagnostics.phase === "loaded" && data !== null) {
+    if (diagnostics.phase === "loaded" && data !== null && data.schemaVersion === SUPPORTED_EBPF_SCHEMA_VERSION) {
       const additions: DiagnosticEvent[] = [];
       const observedAt = diagnostics.fetchedAt ?? Number(data.inbounds[0]?.observedAt ?? 0n);
       for (const inbound of data.inbounds) {
@@ -197,6 +198,13 @@ export function EBPFView() {
             <Spinner />
           </div>
         )
+      ) : data.schemaVersion !== SUPPORTED_EBPF_SCHEMA_VERSION ? (
+        <EmptyState icon="developer_board">
+          {t("Unsupported eBPF diagnostics schema: {version} (expected {expected})", {
+            version: data.schemaVersion,
+            expected: SUPPORTED_EBPF_SCHEMA_VERSION,
+          })}
+        </EmptyState>
       ) : data.inbounds.length === 0 ? (
         <EmptyState icon="developer_board">{t("No eBPF inbound is running")}</EmptyState>
       ) : (
@@ -230,10 +238,10 @@ function Summary(props: { diagnostics: EBPFDiagnosticsResponse }) {
   const runtime = diagnostics.kernelRuntime;
   const mapHealth = ebpfMapHealth(runtime);
   const attention = diagnostics.inbounds.filter(
-    (inbound) => inbound.state === "needs_attention" || inbound.recoveryUnrecoverable,
+    (inbound) => inbound.state === "needs_attention" || inbound.recovery?.unrecoverable,
   ).length;
   const pending = diagnostics.inbounds.filter(
-    (inbound) => inbound.recoveryPending || inbound.nextRetryAt !== undefined,
+    (inbound) => inbound.recovery?.pending || inbound.recovery?.nextRetryAt !== undefined,
   ).length;
   return (
     <div>
@@ -298,14 +306,14 @@ function InboundSection(props: {
 }) {
   const { t, language } = useI18n();
   const inbound = props.inbound;
-  const showNotice = inbound.state !== "normal" || inbound.currentIssue !== "";
+  const showNotice = inbound.state !== "normal" || !!inbound.recovery?.currentIssue;
   const showSelfBypassReclaimActivity =
-    inbound.localSelfBypassReclaimAttempts > 0n ||
-    inbound.localSelfBypassReclaimedSockets > 0n ||
-    inbound.localSelfBypassReclaimFailures > 0n;
+    (inbound.selfBypass?.reclaimAttempts ?? 0n) > 0n ||
+    (inbound.selfBypass?.reclaimedSockets ?? 0n) > 0n ||
+    (inbound.selfBypass?.reclaimFailures ?? 0n) > 0n;
   const showSelfBypassStorageFallbacks =
-    inbound.localSelfBypassStorageFailures > 0n ||
-    inbound.localSelfBypassCookieFallbacks > 0n;
+    (inbound.selfBypass?.storageFailures ?? 0n) > 0n ||
+    (inbound.selfBypass?.cookieFallbacks ?? 0n) > 0n;
   return (
     <div>
       <div className="list-section-title">{inbound.tag || "eBPF"}</div>
@@ -314,12 +322,12 @@ function InboundSection(props: {
           <div className={styles.noticeHeadline}>
             <StateDot tone={ebpfStateTone(inbound.state)} />
             <strong>{stateLabel(inbound.state, t)}</strong>
-            {inbound.recoveryUnrecoverable && <Badge tone="bad">{t("Rebuild required")}</Badge>}
-            {inbound.recoveryPending && <Badge tone="medium">{t("Recovery pending")}</Badge>}
+            {inbound.recovery?.unrecoverable && <Badge tone="bad">{t("Rebuild required")}</Badge>}
+            {inbound.recovery?.pending && <Badge tone="medium">{t("Recovery pending")}</Badge>}
           </div>
-          {inbound.currentIssue !== "" && <div className={styles.noticeError}>{inbound.currentIssue}</div>}
-          {inbound.nextRetryAt !== undefined && (
-            <OptionalTime label={t("Next retry")} value={inbound.nextRetryAt} />
+          {inbound.recovery?.currentIssue && <div className={styles.noticeError}>{inbound.recovery.currentIssue}</div>}
+          {inbound.recovery?.nextRetryAt !== undefined && (
+            <OptionalTime label={t("Next retry")} value={inbound.recovery?.nextRetryAt} />
           )}
         </div>
       )}
@@ -339,13 +347,13 @@ function InboundSection(props: {
         >
           <DataLine
             label={t("Local data plane")}
-            value={inbound.localEnabled ? inbound.localDataPlane : t("Disabled")}
-            mono={inbound.localEnabled}
+            value={!inbound.local ? t("Unknown") : inbound.local.enabled ? inbound.local.dataPlane : t("Disabled")}
+            mono={inbound.local?.enabled}
           />
           <DataLine
             label={t("Shared data plane")}
-            value={inbound.sharedEnabled ? inbound.sharedDataPlane : t("Disabled")}
-            mono={inbound.sharedEnabled}
+            value={!inbound.shared ? t("Unknown") : inbound.shared.enabled ? inbound.shared.dataPlane : t("Disabled")}
+            mono={inbound.shared?.enabled}
           />
           <DataLine
             label={t("Effective paths")}
@@ -365,18 +373,18 @@ function InboundSection(props: {
               mono
             />
           )}
-          {inbound.policyEpoch && (
+          {inbound.policy?.epoch && (
             <>
               <DataLine
                 label={t("Policy epoch")}
-                value={`local ${formatCount(inbound.policyEpoch.localConfirmed, language)}/${formatCount(inbound.policyEpoch.localExpected, language)} · shared ${formatCount(inbound.policyEpoch.sharedConfirmed, language)}/${formatCount(inbound.policyEpoch.sharedExpected, language)}`}
+                value={`local ${formatCount(inbound.policy?.epoch.localConfirmed, language)}/${formatCount(inbound.policy?.epoch.localExpected, language)} · shared ${formatCount(inbound.policy?.epoch.sharedConfirmed, language)}/${formatCount(inbound.policy?.epoch.sharedExpected, language)}`}
                 mono
               />
               <DataLine
                 label={t("Policy convergence")}
                 value={
-                  <Badge tone={inbound.policyEpoch.converged ? "good" : "medium"}>
-                    {inbound.policyEpoch.converged ? t("Converged") : t("Pending")}
+                  <Badge tone={inbound.policy?.epoch.converged ? "good" : "medium"}>
+                    {inbound.policy?.epoch.converged ? t("Converged") : t("Pending")}
                   </Badge>
                 }
               />
@@ -386,50 +394,50 @@ function InboundSection(props: {
             label={t("FakeIP ICMP reply")}
             value={inbound.fakeIPICMPReply ? t("Enabled") : t("Disabled")}
           />
-          {inbound.localSelfBypassDecision !== "" && (
+          {inbound.selfBypass?.decision && (
             <>
               <DataLine
                 label={t("Self-bypass decision")}
-                value={inbound.localSelfBypassDecision}
+                value={inbound.selfBypass?.decision}
                 mono
               />
               <DataLine
                 label={t("Self-bypass producer")}
-                value={inbound.localSelfBypassProducer || "-"}
+                value={inbound.selfBypass?.producer || "-"}
                 mono
               />
               <DataLine
                 label={t("Self-bypass visibility")}
-                value={inbound.localSelfBypassVisibility || "-"}
+                value={inbound.selfBypass?.visibility || "-"}
                 mono
               />
               <DataLine
                 label={t("Self-bypass cleanup")}
-                value={inbound.localSelfBypassCleanup || "-"}
+                value={inbound.selfBypass?.cleanup || "-"}
                 mono
               />
               <DataLine
                 label={t("Self-bypass reclaim")}
-                value={inbound.localSelfBypassReclaim || "-"}
+                value={inbound.selfBypass?.reclaim || "-"}
                 mono
               />
               <DataLine
                 label={t("Self-bypass attachment")}
-                value={inbound.localSelfBypassAttachment || "-"}
+                value={inbound.selfBypass?.attachment || "-"}
                 mono
               />
-              {inbound.localSelfBypassFallbackReason && (
+              {inbound.selfBypass?.fallbackReason && (
                 <DataLine
                   label={t("Self-bypass fallback")}
-                  value={inbound.localSelfBypassFallbackReason}
+                  value={inbound.selfBypass?.fallbackReason}
                   mono
                 />
               )}
-              {inbound.localSelfBypassFallbackAttempts.length > 0 && (
+              {(inbound.selfBypass?.fallbackAttempts.length ?? 0) > 0 && (
                 <details className={styles.counterDetails}>
                   <summary>{t("Self-bypass fallback attempts")}</summary>
                   <div className={styles.counterBody}>
-                    {inbound.localSelfBypassFallbackAttempts.map((attempt, index) => (
+                    {inbound.selfBypass?.fallbackAttempts.map((attempt, index) => (
                       <DataLine key={index} label={`${attempt.candidate} · ${attempt.stage}`}
                         value={`${attempt.reason}${attempt.detail ? `: ${attempt.detail}` : ""}`} mono />
                     ))}
@@ -441,15 +449,15 @@ function InboundSection(props: {
                   <DataLine
                     label={t("Self-bypass reclaim activity")}
                     value={t("attempts {attempts} · reclaimed {reclaimed} · failures {failures}", {
-                      attempts: formatCount(inbound.localSelfBypassReclaimAttempts, language),
-                      reclaimed: formatCount(inbound.localSelfBypassReclaimedSockets, language),
-                      failures: formatCount(inbound.localSelfBypassReclaimFailures, language),
+                      attempts: formatCount(inbound.selfBypass?.reclaimAttempts ?? 0n, language),
+                      reclaimed: formatCount(inbound.selfBypass?.reclaimedSockets ?? 0n, language),
+                      failures: formatCount(inbound.selfBypass?.reclaimFailures ?? 0n, language),
                     })}
                     mono
                   />
                   <OptionalTime
                     label={t("Last self-bypass reclaim")}
-                    value={inbound.localSelfBypassReclaimLastAt}
+                    value={inbound.selfBypass?.reclaimLastAt}
                   />
                 </>
               )}
@@ -457,71 +465,71 @@ function InboundSection(props: {
                 <DataLine
                   label={t("Self-bypass storage fallback")}
                   value={t("write failures {failures} · cookie fallbacks {fallbacks}", {
-                    failures: formatCount(inbound.localSelfBypassStorageFailures, language),
-                    fallbacks: formatCount(inbound.localSelfBypassCookieFallbacks, language),
+                    failures: formatCount(inbound.selfBypass?.storageFailures ?? 0n, language),
+                    fallbacks: formatCount(inbound.selfBypass?.cookieFallbacks ?? 0n, language),
                   })}
                   mono
                 />
               )}
             </>
           )}
-          {inbound.localCgroupAttachMode !== "" && (
+          {inbound.local?.cgroupAttachMode && inbound.udp && (
             <>
               <DataLine
                 label={t("Cgroup attach")}
-                value={inbound.localCgroupAttachMode}
+                value={inbound.local?.cgroupAttachMode}
                 mono
               />
               <DataLine
                 label={t("UDP cleanup")}
-                value={inbound.localUdpCleanupMode || "-"}
+                value={inbound.udp?.cleanupMode || "-"}
                 mono
               />
               <DataLine
                 label={t("Userspace cleanup")}
-                value={inbound.localUdpUserspaceCleanupMode || "-"}
+                value={inbound.udp?.userspaceCleanupMode || "-"}
                 mono
               />
               <DataLine
                 label={t("Socket storage")}
-                value={inbound.localUdpStorageMode || "-"}
+                value={inbound.udp?.storageMode || "-"}
                 mono
               />
               <DataLine
                 label={t("Time source")}
-                value={inbound.localUdpTimeMode || "-"}
+                value={inbound.udp?.timeMode || "-"}
                 mono
               />
-              <DataLine label={t("UDP state")} value={inbound.localUdpState || "-"} mono />
+              <DataLine label={t("UDP state")} value={inbound.udp?.state || "-"} mono />
               <DataLine
                 label={t("UDP map pressure")}
-                value={inbound.localUdpMapPressure || t("Unknown")}
+                value={inbound.udp?.mapPressure || t("Unknown")}
                 mono
               />
               <DataLine
                 label={t("UDP recovery")}
-                value={inbound.localUdpRecoveryMode || "-"}
+                value={inbound.udp?.recoveryMode || "-"}
                 mono
               />
               <DataLine
                 label={t("UDP generation")}
-                value={formatCount(BigInt(inbound.localUdpNetworkGeneration), language)}
+                value={formatCount(BigInt(inbound.udp.networkGeneration), language)}
                 mono
               />
               <DataLine
                 label={t("Release observer")}
-                value={inbound.localUdpReleaseObserver ? t("Enabled") : t("Disabled")}
+                value={inbound.udp?.releaseObserver ? t("Enabled") : t("Disabled")}
                 mono
               />
               <DataLine
                 label={t("Release program")}
-                value={inbound.localUdpReleaseProgram || "-"}
+                value={inbound.udp?.releaseProgram || "-"}
                 mono
               />
-              {inbound.localUdpReleaseFallbackReason !== "" && (
+              {inbound.udp?.releaseFallbackReason && (
                 <DataLine
                   label={t("Release fallback")}
-                  value={inbound.localUdpReleaseFallbackReason}
+                  value={inbound.udp?.releaseFallbackReason}
                   mono
                 />
               )}
@@ -529,83 +537,83 @@ function InboundSection(props: {
           )}
         </Card>
 
-        {inbound.tcBackendMode !== "" && (
+        {inbound.tc?.backendMode && (
           <Card title={t("TC runtime")}>
-            <DataLine label={t("Backend")} value={inbound.tcBackendMode} mono />
-            <DataLine label={t("Listener lookup")} value={inbound.tcListenerLookupMode || "-"} mono />
-            <DataLine label={t("Attachment mechanism")} value={inbound.tcAttachmentMode || "-"} mono />
+            <DataLine label={t("Backend")} value={inbound.tc?.backendMode} mono />
+            <DataLine label={t("Listener lookup")} value={inbound.tc?.listenerLookupMode || "-"} mono />
+            <DataLine label={t("Attachment mechanism")} value={inbound.tc?.attachmentMode || "-"} mono />
             <DataLine
               label={t("Delivery interface")}
               value={
-                inbound.tcDeliveryInterface === ""
+                inbound.tc?.deliveryInterface === ""
                   ? "-"
-                  : `${inbound.tcDeliveryInterface} (#${inbound.tcDeliveryInterfaceIndex})`
+                  : `${inbound.tc?.deliveryInterface} (#${inbound.tc?.deliveryInterfaceIndex})`
               }
               mono
             />
             <DataLine
               label={t("Policy routing")}
-              value={`mark=${inbound.tcRoutingMark} table=${inbound.tcRoutingTable} priority=${inbound.tcRoutingPriority} slot=${inbound.tcRoutingSlot}`}
+              value={`mark=${inbound.tc?.routingMark} table=${inbound.tc?.routingTable} priority=${inbound.tc?.routingPriority} slot=${inbound.tc?.routingSlot}`}
               mono
             />
             <DataLine
               label={t("Attachments")}
-              value={`${inbound.tcAttachmentCount} · ${t("retired {attachments} / {deliveries}", {
-                attachments: inbound.tcRetiredAttachmentCount,
-                deliveries: inbound.tcRetiredDeliveryCount,
+              value={`${inbound.tc?.attachmentCount} · ${t("retired {attachments} / {deliveries}", {
+                attachments: inbound.tc.retiredAttachmentCount,
+                deliveries: inbound.tc.retiredDeliveryCount,
               })}`}
               mono
             />
             <DataLine
               label={t("Health")}
-              value={inbound.tcHealthStatus || "-"}
+              value={inbound.tc?.healthStatus || "-"}
               mono
             />
             <TCDegradation inbound={inbound} previous={props.previous} />
             <DataLine
               label={t("Network generation")}
-              value={formatCount(inbound.tcNetworkGeneration, language)}
+              value={formatCount(inbound.tc.networkGeneration, language)}
               mono
             />
             <DataLine
               label={t("Assignment map")}
-              value={inbound.tcAssignmentSweepUsageKnown ? `${formatCount(inbound.tcAssignmentSweepEntries, language)} / ${formatCount(inbound.tcAssignmentSweepCapacity, language)}` : t("Unknown")}
+              value={inbound.tc.assignment?.usageKnown ? `${formatCount(inbound.tc.assignment.entries, language)} / ${formatCount(inbound.tc.assignment.capacity, language)}` : t("Unknown")}
               mono
             />
-            <DataLine label={t("Network namespace")} value={inbound.tcNetworkNamespace || "-"} mono />
-            <DataLine label={t("Assignment sampled peak")} value={formatCount(inbound.tcAssignmentSampledPeak, language)} mono />
-            <DataLine label={t("Return route sampled peak")} value={formatCount(inbound.tcReturnSampledPeak, language)} mono />
+            <DataLine label={t("Network namespace")} value={inbound.tc?.networkNamespace || "-"} mono />
+            <DataLine label={t("Assignment sampled peak")} value={inbound.tc.assignment ? formatCount(inbound.tc.assignment.sampledPeak, language) : t("Unknown")} mono />
+            <DataLine label={t("Return route sampled peak")} value={inbound.tc.returns ? formatCount(inbound.tc.returns.sampledPeak, language) : t("Unknown")} mono />
             <div className={styles.quiet}>{t("Sampled during maintenance; brief peaks may be missed.")}</div>
             <DataLine
               label={t("Return route map")}
-              value={inbound.tcReturnSweepUsageKnown ? `${formatCount(inbound.tcReturnSweepEntries, language)} / ${formatCount(inbound.tcReturnSweepCapacity, language)}` : t("Unknown")}
+              value={inbound.tc.returns?.usageKnown ? `${formatCount(inbound.tc.returns.entries, language)} / ${formatCount(inbound.tc.returns.capacity, language)}` : t("Unknown")}
               mono
             />
             <DataLine
               label={t("Assignment pressure")}
-              value={inbound.tcAssignmentSweepPressure ? t("Active") : t("Normal")}
+              value={!inbound.tc.assignment ? t("Unknown") : inbound.tc.assignment.pressure ? t("Active") : t("Normal")}
               mono
             />
             <DataLine
               label={t("Assignment sweeps")}
-              value={`${formatCount(inbound.tcAssignmentSweepRuns, language)} · ${formatCount(inbound.tcAssignmentSweepPartial, language)} ${t("partial")}`}
+              value={inbound.tc.assignment ? `${formatCount(inbound.tc.assignment.runs, language)} · ${formatCount(inbound.tc.assignment.partial, language)} ${t("partial")}` : t("Unknown")}
               mono
             />
             <DataLine
               label={t("Assignment retirement")}
-              value={`${formatCount(inbound.tcAssignmentSweepMissing, language)} ${t("missing")} · ${formatCount(inbound.tcAssignmentSweepSuperseded, language)} ${t("superseded")} · ${formatCount(inbound.tcAssignmentSweepInFlight, language)} ${t("in flight")}`}
+              value={inbound.tc.assignment ? `${formatCount(inbound.tc.assignment.missing, language)} ${t("missing")} · ${formatCount(inbound.tc.assignment.superseded, language)} ${t("superseded")} · ${formatCount(inbound.tc.assignment.inFlight, language)} ${t("in flight")}` : t("Unknown")}
               mono
             />
-            {inbound.tcAssignmentSweepFailure && (
+            {inbound.tc?.assignment?.failure && (
               <DataLine
                 label={t("Assignment sweep failure")}
-                value={`${inbound.tcAssignmentSweepFailureMap}: ${inbound.tcAssignmentSweepFailure}`}
+                value={`${inbound.tc?.assignment?.failureMap}: ${inbound.tc?.assignment?.failure}`}
                 mono
               />
             )}
-            <OptionalTime label={t("Last health check")} value={inbound.tcLastHealthCheckAt} />
-            <OptionalTime label={t("Last reconcile")} value={inbound.tcLastReconcileAt} />
-            {inbound.tcRequiresRebuild && (
+            <OptionalTime label={t("Last health check")} value={inbound.tc?.lastHealthCheckAt} />
+            <OptionalTime label={t("Last reconcile")} value={inbound.tc?.lastReconcileAt} />
+            {inbound.tc?.requiresRebuild && (
               <Badge tone="bad">{t("Rebuild required")}</Badge>
             )}
           </Card>
@@ -614,30 +622,30 @@ function InboundSection(props: {
         <Card title={t("Recovery and policy")}>
           <DataLine
             label={t("Recovery pending")}
-            value={inbound.recoveryPending ? t("Enabled") : t("Disabled")}
+            value={!inbound.recovery ? t("Unknown") : inbound.recovery.pending ? t("Enabled") : t("Disabled")}
           />
           <DataLine
             label={t("Unrecoverable")}
-            value={inbound.recoveryUnrecoverable ? t("Enabled") : t("Disabled")}
+            value={!inbound.recovery ? t("Unknown") : inbound.recovery.unrecoverable ? t("Enabled") : t("Disabled")}
           />
-          {inbound.localEnabled && inbound.localBypassRuleSet && (
+          {inbound.local?.enabled && inbound.local?.bypassRuleSet && (
             <RuleSetPolicy
               label={t("Local rule-set policy")}
-              policy={inbound.localBypassRuleSet}
+              policy={inbound.local?.bypassRuleSet}
             />
           )}
-          {inbound.sharedEnabled && inbound.sharedBypassRuleSet && (
+          {inbound.shared?.enabled && inbound.shared?.bypassRuleSet && (
             <RuleSetPolicy
               label={t("Shared rule-set policy")}
-              policy={inbound.sharedBypassRuleSet}
+              policy={inbound.shared?.bypassRuleSet}
             />
           )}
-          {inbound.lastError !== "" && (
-            <DataLine label={t("Last warning (history)")} value={inbound.lastError} mono />
+          {inbound.recovery?.lastError && (
+            <DataLine label={t("Last warning (history)")} value={inbound.recovery?.lastError} mono />
           )}
-          <OptionalTime label={t("Last warning time")} value={inbound.lastErrorAt} />
-          <OptionalTime label={t("Last recovery")} value={inbound.lastRecoveryAt} />
-          <OptionalTime label={t("Next retry")} value={inbound.nextRetryAt} />
+          <OptionalTime label={t("Last warning time")} value={inbound.recovery?.lastErrorAt} />
+          <OptionalTime label={t("Last recovery")} value={inbound.recovery?.lastRecoveryAt} />
+          <OptionalTime label={t("Next retry")} value={inbound.recovery?.nextRetryAt} />
         </Card>
 
         {inbound.attachments.length > 0 && (
@@ -688,7 +696,7 @@ function healthDescription(inbound: EBPFInboundDiagnostics, kind: HealthKind): s
       if (inbound.state === "needs_attention") {
         return "A component cannot recover on its own; restart the inbound.";
       }
-      return inbound.localUdpState === "timeout_fallback"
+      return inbound.udp?.state === "timeout_fallback"
         ? "Socket release is unavailable; connected UDP uses reverse-index and timeout fallback."
         : "A configured data plane is operating on a fallback path.";
     case "recovering":
@@ -818,7 +826,7 @@ function DataPlaneCounterCard(props: {
       <CounterLine label={t("Local TC fragment passes")} value={counters.tcLocalFragmentPasses} available={ebpfCounterSourceAvailable(props.inbound, "tc")} previous={previousTC?.counters?.tcLocalFragmentPasses} />
       <CounterLine label={t("Shared socket-assignment fragment passes")} value={counters.tcSharedFragmentPasses} available={ebpfCounterSourceAvailable(props.inbound, "tc")} previous={previousTC?.counters?.tcSharedFragmentPasses} />
       <CounterLine label={t("Shared packet-rewrite fragment passes")} value={sharedRewrite} available={ebpfCounterSourceAvailable(props.inbound, "shared_rewrite")} previous={ebpfCounterSourceAvailable(props.previous, "shared_rewrite") ? previousShared : undefined} />
-      <DataLine label={t("UDP active sessions")} value={formatCount(BigInt(props.inbound.udpNAT?.activeSessions ?? 0), language)} mono />
+      <DataLine label={t("UDP active sessions")} value={props.inbound.udp?.nat ? formatCount(props.inbound.udp.nat.activeSessions, language) : t("Unknown")} mono />
       <DataLine label={t("Recovery activity")} value={formatCount(recovery, language)} mono />
       <DataLine label={t("FakeIP ICMP activity")} value={ebpfCounterSourceAvailable(props.inbound, "fakeip_icmp") ? formatCount(fakeIP, language) : t("Unavailable")} mono />
       <div className={styles.timelineHint}>{t("Only counters exported by the active backend are shown")}</div>
@@ -894,17 +902,17 @@ function RuleSetPolicy(props: { label: string; policy: EBPFBypassRuleSetDiagnost
 function PathBadges(props: { inbound: EBPFInboundDiagnostics }) {
   const { inbound } = props;
   const paths: string[] = [];
-  if (inbound.localEnabled) {
-    const detail = inbound.localDataPlane === "cgroup"
-      ? inbound.localCgroupAttachMode
-      : inbound.tcAttachmentMode;
-    paths.push(`local:${inbound.localDataPlane || "?"}${detail ? `/${detail}` : ""}`);
+  if (inbound.local?.enabled) {
+    const detail = inbound.local?.dataPlane === "cgroup"
+      ? inbound.local?.cgroupAttachMode
+      : inbound.tc?.attachmentMode;
+    paths.push(`local:${inbound.local?.dataPlane || "?"}${detail ? `/${detail}` : ""}`);
   }
-  if (inbound.sharedEnabled) {
-    const detail = inbound.sharedDataPlane === "socket_assign" || inbound.sharedDataPlane === "packet_rewrite"
-      ? inbound.tcAttachmentMode
+  if (inbound.shared?.enabled) {
+    const detail = inbound.shared?.dataPlane === "socket_assign" || inbound.shared?.dataPlane === "packet_rewrite"
+      ? inbound.tc?.attachmentMode
       : "";
-    paths.push(`shared:${inbound.sharedDataPlane || "?"}${detail ? `/${detail}` : ""}`);
+    paths.push(`shared:${inbound.shared?.dataPlane || "?"}${detail ? `/${detail}` : ""}`);
   }
   return (
     <span className={styles.pathBadges}>
@@ -919,24 +927,24 @@ function UDPRuntime(props: {
 }) {
   const { t, language } = useI18n();
   const inbound = props.inbound;
-  const reply = inbound.udpReplySockets;
-  const nat = inbound.udpNAT;
+  const reply = inbound.udp?.replySockets;
+  const nat = inbound.udp?.nat;
   const previousCgroup = comparableEBPFSource(inbound, props.previous, "cgroup");
   return (
     <Card title={t("UDP runtime")}>
-      <DataLine label={t("Sessions")} value={formatCount(inbound.udpSessionCount, language)} mono />
-      {inbound.localEnabled && inbound.localDataPlane === "cgroup" && (
+      <DataLine label={t("Sessions")} value={inbound.udp ? formatCount(inbound.udp.sessionCount, language) : t("Unknown")} mono />
+      {inbound.local?.enabled && inbound.local?.dataPlane === "cgroup" && inbound.recovery && (
         <>
           <CounterLine
             label={t("Kernel ring-buffer drops")}
             available={ebpfCounterSourceAvailable(props.inbound, "cgroup")}
-            value={inbound.cgroupRecoveryRingbufDrops}
-            previous={previousCgroup?.cgroupRecoveryRingbufDrops}
+            value={inbound.recovery.cgroupRingbufDrops}
+            previous={previousCgroup?.recovery?.cgroupRingbufDrops}
           />
           <CounterLine
             label={t("Userspace recovery-queue overflows")}
-            value={inbound.cgroupRecoveryQueueOverflows}
-            previous={props.previous?.cgroupRecoveryQueueOverflows}
+            value={inbound.recovery.cgroupQueueOverflows}
+            previous={props.previous?.recovery?.cgroupQueueOverflows}
           />
         </>
       )}
@@ -947,12 +955,12 @@ function UDPRuntime(props: {
           <CounterLine
             label={t("Evicted")}
             value={reply.evicted}
-            previous={props.previous?.udpReplySockets?.evicted}
+            previous={props.previous?.udp?.replySockets?.evicted}
           />
           <CounterLine
             label={t("Capacity rejected")}
             value={reply.capacityRejected}
-            previous={props.previous?.udpReplySockets?.capacityRejected}
+            previous={props.previous?.udp?.replySockets?.capacityRejected}
           />
         </>
       )}
@@ -971,7 +979,7 @@ function UDPRuntime(props: {
           <CounterLine
             label={t("Queue drops")}
             value={nat.queueDrops}
-            previous={props.previous?.udpNAT?.queueDrops}
+            previous={props.previous?.udp?.nat?.queueDrops}
           />
           <DataLine
             label={t("Socket release events")}
@@ -986,43 +994,43 @@ function UDPRuntime(props: {
           <CounterLine
             label={t("Pending release rejected")}
             value={nat.pendingReleaseCapacityRejected}
-            previous={props.previous?.udpNAT?.pendingReleaseCapacityRejected}
+            previous={props.previous?.udp?.nat?.pendingReleaseCapacityRejected}
           />
           <CounterLine
             label={t("Redirect admission failures")}
             available={ebpfCounterSourceAvailable(props.inbound, "cgroup")}
             value={nat.redirectAdmissionFailures}
-            previous={previousCgroup?.udpNAT?.redirectAdmissionFailures}
+            previous={previousCgroup?.udp?.nat?.redirectAdmissionFailures}
           />
           <CounterLine
             label={t("UDP token admission failures")}
             available={ebpfCounterSourceAvailable(props.inbound, "cgroup")}
             value={nat.udpTokenAdmissionFailures}
-            previous={previousCgroup?.udpNAT?.udpTokenAdmissionFailures}
+            previous={previousCgroup?.udp?.nat?.udpTokenAdmissionFailures}
           />
           <CounterLine
             label={t("UDP token reverse failures")}
             available={ebpfCounterSourceAvailable(props.inbound, "cgroup")}
             value={nat.udpTokenReverseFailures}
-            previous={previousCgroup?.udpNAT?.udpTokenReverseFailures}
+            previous={previousCgroup?.udp?.nat?.udpTokenReverseFailures}
           />
           <CounterLine
             label={t("UDP peer admission failures")}
             available={ebpfCounterSourceAvailable(props.inbound, "cgroup")}
             value={nat.udpPeerAdmissionFailures}
-            previous={previousCgroup?.udpNAT?.udpPeerAdmissionFailures}
+            previous={previousCgroup?.udp?.nat?.udpPeerAdmissionFailures}
           />
           <CounterLine
             label={t("TCP peer admission failures")}
             available={ebpfCounterSourceAvailable(props.inbound, "cgroup")}
             value={nat.tcpPeerAdmissionFailures}
-            previous={previousCgroup?.udpNAT?.tcpPeerAdmissionFailures}
+            previous={previousCgroup?.udp?.nat?.tcpPeerAdmissionFailures}
           />
           <CounterLine
             label={t("UDP recovery admission failures")}
             available={ebpfCounterSourceAvailable(props.inbound, "cgroup")}
             value={nat.udpRecoveryAdmissionFailures}
-            previous={previousCgroup?.udpNAT?.udpRecoveryAdmissionFailures}
+            previous={previousCgroup?.udp?.nat?.udpRecoveryAdmissionFailures}
           />
         </>
       )}
