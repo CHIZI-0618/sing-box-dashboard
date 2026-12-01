@@ -981,6 +981,16 @@ function UDPRuntime(props: {
             value={nat.queueDrops}
             previous={props.previous?.udp?.nat?.queueDrops}
           />
+          <CounterLine
+            label={t("UDP send congestion drops")}
+            value={nat.sendBusyDrops}
+            previous={props.previous?.udp?.nat?.sendBusyDrops}
+          />
+          <CounterLine
+            label={t("UDP oversized drops")}
+            value={nat.sendTooLargeDrops}
+            previous={props.previous?.udp?.nat?.sendTooLargeDrops}
+          />
           <DataLine
             label={t("Socket release events")}
             value={formatCount(nat.socketReleaseEvents, language)}

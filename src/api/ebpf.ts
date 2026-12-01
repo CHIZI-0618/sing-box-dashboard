@@ -11,7 +11,7 @@ import {
 } from "../gen/daemon/started_service_pb";
 import type { DelayTone } from "./format";
 
-export const SUPPORTED_EBPF_SCHEMA_VERSION = 30;
+export const SUPPORTED_EBPF_SCHEMA_VERSION = 31;
 
 export function comparableEBPFSample(current: EBPFInboundDiagnostics, previous?: EBPFInboundDiagnostics): EBPFInboundDiagnostics | undefined {
   return current.instanceID !== "" && current.instanceID === previous?.instanceID ? previous : undefined;

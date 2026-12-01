@@ -351,6 +351,8 @@ export const TRANSLATIONS = {
   "Active NAT sessions": { "zh-Hans": "活动 NAT 会话", "zh-Hant": "作用中 NAT 工作階段", "fa": "نشست‌های NAT فعال", "ru": "Активные сеансы NAT" },
   "Created sessions": { "zh-Hans": "已创建会话", "zh-Hant": "已建立工作階段", "fa": "نشست‌های ایجادشده", "ru": "Созданные сеансы" },
   "Queue drops": { "zh-Hans": "队列丢弃", "zh-Hant": "佇列丟棄", "fa": "حذف صف", "ru": "Отброшено очередью" },
+  "UDP send congestion drops": { "zh-Hans": "UDP 发送拥塞丢包", "zh-Hant": "UDP 傳送壅塞丟包", "fa": "بسته‌های حذف‌شده بر اثر ازدحام ارسال UDP", "ru": "Потери UDP при перегрузке отправки" },
+  "UDP oversized drops": { "zh-Hans": "UDP 超长丢包", "zh-Hant": "UDP 過長丟包", "fa": "بسته‌های بیش‌ازحد بزرگ UDP", "ru": "Потери слишком больших пакетов UDP" },
   "Socket release events": { "zh-Hans": "Socket 释放事件", "zh-Hant": "Socket 釋放事件", "fa": "رویدادهای آزادسازی سوکت", "ru": "События освобождения сокета" },
   "Socket release matched": { "zh-Hans": "匹配的释放事件", "zh-Hant": "符合的釋放事件", "fa": "آزادسازی‌های منطبق", "ru": "Сопоставленные освобождения" },
   "Pending release rejected": { "zh-Hans": "待释放容量拒绝", "zh-Hant": "待釋放容量拒絕", "fa": "رد آزادسازی در انتظار", "ru": "Отклонено ожидающих освобождений" },

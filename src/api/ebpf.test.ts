@@ -291,7 +291,17 @@ describe("eBPF diagnostics helpers", () => {
     expect(ebpfDiagnosticsSchemaVersion(current)).toBe(14);
 
     expect(ebpfDiagnosticsSchemaVersion(create(EBPFDiagnosticsResponseSchema))).toBe(0);
-    expect(SUPPORTED_EBPF_SCHEMA_VERSION).toBe(30);
+    expect(SUPPORTED_EBPF_SCHEMA_VERSION).toBe(31);
+  });
+
+  it("exports reply congestion and oversized losses independently", () => {
+    const diagnostics = create(EBPFDiagnosticsResponseSchema, {
+      schemaVersion: 31,
+      inbounds: [inboundSample({ udp: { nat: { sendBusyDrops: 7n, sendTooLargeDrops: 9n, queueDrops: 3n } } })],
+    });
+    expect(JSON.parse(ebpfDiagnosticsJson(diagnostics)).inbounds[0].udp.nat).toMatchObject({
+      sendBusyDrops: "7", sendTooLargeDrops: "9", queueDrops: "3",
+    });
   });
 
   it("preserves independent self-bypass lifecycle diagnostics", () => {
