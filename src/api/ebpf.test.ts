@@ -291,16 +291,22 @@ describe("eBPF diagnostics helpers", () => {
     expect(ebpfDiagnosticsSchemaVersion(current)).toBe(14);
 
     expect(ebpfDiagnosticsSchemaVersion(create(EBPFDiagnosticsResponseSchema))).toBe(0);
-    expect(SUPPORTED_EBPF_SCHEMA_VERSION).toBe(31);
+    expect(SUPPORTED_EBPF_SCHEMA_VERSION).toBe(32);
   });
 
   it("exports reply congestion and oversized losses independently", () => {
     const diagnostics = create(EBPFDiagnosticsResponseSchema, {
-      schemaVersion: 31,
-      inbounds: [inboundSample({ udp: { nat: { sendBusyDrops: 7n, sendTooLargeDrops: 9n, queueDrops: 3n } } })],
+      schemaVersion: 32,
+      inbounds: [inboundSample({ udp: {
+        receive: [{ listener: "socket_assign/udp4", groEnabled: true, readBuffer: 8_388_608n, kernelDrops: 2n, groSegments: 7n }],
+        nat: { sendBusyDrops: 7n, sendTooLargeDrops: 9n, queueDrops: 3n },
+      } })],
     });
     expect(JSON.parse(ebpfDiagnosticsJson(diagnostics)).inbounds[0].udp.nat).toMatchObject({
       sendBusyDrops: "7", sendTooLargeDrops: "9", queueDrops: "3",
+    });
+    expect(JSON.parse(ebpfDiagnosticsJson(diagnostics)).inbounds[0].udp.receive[0]).toMatchObject({
+      listener: "socket_assign/udp4", groEnabled: true, readBuffer: "8388608", kernelDrops: "2", groSegments: "7",
     });
   });
 

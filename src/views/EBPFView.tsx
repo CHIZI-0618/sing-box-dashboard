@@ -22,7 +22,7 @@ import {
   worstEBPFState,
   type EBPFHealthKind as HealthKind,
 } from "../api/ebpf";
-import { formatDateTime } from "../api/format";
+import { formatDateTime, formatMemoryBytes } from "../api/format";
 import { useQuery } from "../api/query";
 import { useApi } from "../app/context";
 import { showError } from "../app/errorStore";
@@ -929,10 +929,33 @@ function UDPRuntime(props: {
   const inbound = props.inbound;
   const reply = inbound.udp?.replySockets;
   const nat = inbound.udp?.nat;
+  const receive = inbound.udp?.receive ?? [];
   const previousCgroup = comparableEBPFSource(inbound, props.previous, "cgroup");
   return (
     <Card title={t("UDP runtime")}>
       <DataLine label={t("Sessions")} value={inbound.udp ? formatCount(inbound.udp.sessionCount, language) : t("Unknown")} mono />
+      {receive.length > 0 && (
+        <div className={styles.itemList}>
+          {receive.map((item) => {
+            const previous = props.previous?.udp?.receive.find((candidate) => candidate.listener === item.listener);
+            return (
+              <div className={styles.item} key={item.listener}>
+                <div className={styles.itemTitle}>
+                  <span className="mono">{item.listener}</span>
+                  <Badge tone={item.groEnabled ? "good" : undefined}>GRO {item.groEnabled ? t("Enabled") : t("Unavailable")}</Badge>
+                </div>
+                <DataLine label={t("Socket receive buffer")} value={formatMemoryBytes(item.readBuffer)} mono />
+                <CounterLine label={t("Kernel receive drops")} value={item.kernelDrops} previous={previous?.kernelDrops} failure />
+                <DataLine label={t("Receive batches")} value={`${formatCount(item.readBatches, language)} · ${formatCount(item.fullBatches, language)} ${t("full")}`} mono />
+                <DataLine label={t("Received messages")} value={formatCount(item.receivedMessages, language)} mono />
+                <DataLine label={t("Delivered datagrams")} value={formatCount(item.datagrams, language)} mono />
+                <DataLine label={t("GRO packets / segments")} value={`${formatCount(item.groPackets, language)} / ${formatCount(item.groSegments, language)}`} mono />
+                <CounterLine label={t("Truncated receives")} value={item.truncated} previous={previous?.truncated} failure />
+              </div>
+            );
+          })}
+        </div>
+      )}
       {inbound.local?.enabled && inbound.local?.dataPlane === "cgroup" && inbound.recovery && (
         <>
           <CounterLine
