@@ -61,6 +61,8 @@ interface DiagnosticEvent {
 
 const FAILURE_COUNTERS: CounterKey[] = [
   "assignmentLookupFailures",
+  "assignmentLookupMissing",
+  "assignmentLookupStale",
   "tcSocketLookupFailures",
   "tcSKAssignFailures",
   "tcAssignmentUpdateFailures",
