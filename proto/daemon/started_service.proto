@@ -36,6 +36,7 @@ service StartedService {
   rpc StartTailscalePing(TailscalePingRequest) returns (stream TailscalePingResponse) {}
   rpc SetTailscaleExitNode(SetTailscaleExitNodeRequest) returns (google.protobuf.Empty) {}
   rpc TailscaleLogout(TailscaleLogoutRequest) returns (google.protobuf.Empty) {}
+  rpc TailscaleReauthenticate(TailscaleReauthenticateRequest) returns (google.protobuf.Empty) {}
   rpc GetTailscaleCertificate(TailscaleCertificateRequest) returns (TailscaleCertificate) {}
   rpc StartTailscaleSSHSession(stream TailscaleSSHClientMessage) returns (stream TailscaleSSHServerMessage) {}
   rpc SubscribeTaildropInbox(SubscribeTaildropInboxRequest) returns (stream TaildropInbox) {}
@@ -347,6 +348,10 @@ message SetTailscaleExitNodeRequest {
 }
 
 message TailscaleLogoutRequest {
+  string endpointTag = 1;
+}
+
+message TailscaleReauthenticateRequest {
   string endpointTag = 1;
 }
 
@@ -1102,6 +1107,8 @@ message EBPFUDPNATDiagnostics {
   uint64 writeCalls = 19;
   uint64 writeBatches = 20;
   uint64 writePackets = 21;
+  int64 queueBytes = 22;
+  int64 queueByteCapacity = 23;
 }
 
 message EBPFPolicyEpochDiagnostics {

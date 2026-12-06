@@ -1017,6 +1017,11 @@ function UDPRuntime(props: {
             value={`${nat.queueDepth} / ${nat.queueCapacity}`}
             mono
           />
+          <DataLine
+            label={t("NAT queued bytes")}
+            value={`${formatMemoryBytes(nat.queueBytes)} / ${formatMemoryBytes(nat.queueByteCapacity)}`}
+            mono
+          />
           <CounterLine
             label={t("UDP send congestion drops")}
             value={nat.sendBusyDrops}

@@ -246,6 +246,7 @@ export const TRANSLATIONS = {
   "Batch size / maximum": { "zh-Hans": "批量大小 / 最大值", "zh-Hant": "批次大小 / 最大值", "fa": "اندازه دسته / بیشینه", "ru": "Размер пакета / максимум" },
   "Partial batches": { "zh-Hans": "非满批次", "zh-Hant": "非滿批次", "fa": "دسته‌های ناقص", "ru": "Неполные пакеты" },
   "NAT queue depth": { "zh-Hans": "NAT 队列深度", "zh-Hant": "NAT 佇列深度", "fa": "عمق صف NAT", "ru": "Глубина очереди NAT" },
+  "NAT queued bytes": { "zh-Hans": "NAT 排队字节", "zh-Hant": "NAT 排隊位元組", "fa": "بایت‌های صف NAT", "ru": "Байт в очереди NAT" },
   "Attachment mechanism": { "zh-Hans": "挂载机制", "zh-Hant": "掛載機制", "fa": "مکانیزم اتصال", "ru": "Механизм подключения" },
   "Delivery interface": { "zh-Hans": "投递接口", "zh-Hant": "投遞介面", "fa": "رابط تحویل", "ru": "Интерфейс доставки" },
   "Policy routing": { "zh-Hans": "策略路由", "zh-Hant": "策略路由", "fa": "مسیریابی سیاستی", "ru": "Политическая маршрутизация" },
