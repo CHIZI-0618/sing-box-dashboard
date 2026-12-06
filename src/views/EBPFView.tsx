@@ -543,6 +543,10 @@ function InboundSection(props: {
           <Card title={t("TC runtime")}>
             <DataLine label={t("Backend")} value={inbound.tc?.backendMode} mono />
             <DataLine label={t("Listener lookup")} value={inbound.tc?.listenerLookupMode || "-"} mono />
+            <DataLine label={t("UDP listener lookup")} value={inbound.tc?.udpListenerLookupMode || "-"} mono />
+            {inbound.tc?.udpListenerLookupFallback && (
+              <DataLine label={t("UDP listener fallback")} value={inbound.tc.udpListenerLookupFallback} mono />
+            )}
             <DataLine label={t("Attachment mechanism")} value={inbound.tc?.attachmentMode || "-"} mono />
             <DataLine
               label={t("Delivery interface")}
@@ -949,6 +953,8 @@ function UDPRuntime(props: {
                 <DataLine label={t("Socket receive buffer")} value={formatMemoryBytes(item.readBuffer)} mono />
                 <CounterLine label={t("Kernel receive drops")} value={item.kernelDrops} previous={previous?.kernelDrops} failure />
                 <DataLine label={t("Receive batches")} value={`${formatCount(item.readBatches, language)} · ${formatCount(item.fullBatches, language)} ${t("full")}`} mono />
+                <DataLine label={t("Batch size / maximum")} value={`${item.batchSize} / ${item.maxBatch}`} mono />
+                <DataLine label={t("Partial batches")} value={formatCount(item.partialBatches, language)} mono />
                 <DataLine label={t("Received messages")} value={formatCount(item.receivedMessages, language)} mono />
                 <DataLine label={t("Delivered datagrams")} value={formatCount(item.datagrams, language)} mono />
                 <DataLine label={t("GRO packets / segments")} value={`${formatCount(item.groPackets, language)} / ${formatCount(item.groSegments, language)}`} mono />
@@ -1005,6 +1011,11 @@ function UDPRuntime(props: {
             label={t("Queue drops")}
             value={nat.queueDrops}
             previous={props.previous?.udp?.nat?.queueDrops}
+          />
+          <DataLine
+            label={t("NAT queue depth")}
+            value={`${nat.queueDepth} / ${nat.queueCapacity}`}
+            mono
           />
           <CounterLine
             label={t("UDP send congestion drops")}

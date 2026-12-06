@@ -940,6 +940,8 @@ message EBPFTCStatus {
   uint64 networkGeneration = 18;
   EBPFTCAssignmentStatus assignment = 19;
   EBPFTCReturnStatus returns = 20;
+  string udpListenerLookupMode = 21;
+  string udpListenerLookupFallback = 22;
 }
 
 message EBPFTCAssignmentStatus {
@@ -1095,6 +1097,11 @@ message EBPFUDPNATDiagnostics {
   uint64 udpRecoveryAdmissionFailures = 14;
   uint64 sendBusyDrops = 15;
   uint64 sendTooLargeDrops = 16;
+  int64 queueDepth = 17;
+  int64 queueCapacity = 18;
+  uint64 writeCalls = 19;
+  uint64 writeBatches = 20;
+  uint64 writePackets = 21;
 }
 
 message EBPFPolicyEpochDiagnostics {
@@ -1117,4 +1124,7 @@ message EBPFUDPReceiveDiagnostics {
   uint64 groPackets = 9;
   uint64 groSegments = 10;
   uint64 truncated = 11;
+  int64 batchSize = 12;
+  uint64 maxBatch = 13;
+  uint64 partialBatches = 14;
 }
