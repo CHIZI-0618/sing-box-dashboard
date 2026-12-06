@@ -2,6 +2,7 @@ import { clone, toJsonString } from "@bufbuild/protobuf";
 
 import type {
   EBPFCounters,
+  EBPFBackendSelection,
   EBPFInboundDiagnostics,
   EBPFKernelRuntimeDiagnostics,
 } from "../gen/daemon/started_service_pb";
@@ -11,7 +12,12 @@ import {
 } from "../gen/daemon/started_service_pb";
 import type { DelayTone } from "./format";
 
-export const SUPPORTED_EBPF_SCHEMA_VERSION = 36;
+export const SUPPORTED_EBPF_SCHEMA_VERSION = 37;
+
+/** A successful feature probe alone never identifies a running backend. */
+export function ebpfSelectedBackend(selection: EBPFBackendSelection | undefined): string | null {
+  return selection?.verified && selection.selected !== "" ? selection.selected : null;
+}
 
 export function comparableEBPFSample(current: EBPFInboundDiagnostics, previous?: EBPFInboundDiagnostics): EBPFInboundDiagnostics | undefined {
   return current.instanceID !== "" && current.instanceID === previous?.instanceID ? previous : undefined;
@@ -179,7 +185,7 @@ export function ebpfMapHealth(runtime: EBPFKernelRuntimeDiagnostics | undefined)
       unavailable++;
       continue;
     }
-    if (map.pressure === "not_applicable") {
+    if (map.pressure === "not_applicable" || map.metadata?.observation === "non_observable") {
       notApplicable++;
       continue;
     }
@@ -193,17 +199,14 @@ export function ebpfMapHealth(runtime: EBPFKernelRuntimeDiagnostics | undefined)
       configured++;
       continue;
     }
-    if (map.category === "unknown") {
+    if (map.category === "unknown" || map.pressure === "") {
       unavailable++;
       continue;
     }
     supported++;
-    // The library interprets occupancy using owner metadata. An LRU safe
-    // cache may normally remain near capacity (pressure=managed), so raw
-    // percentage is only a compatibility fallback for older snapshots.
-    const percent = occupancyPercent(map.entries, map.maxEntries);
-    if (map.pressure === "warning" || map.pressure === "degraded" ||
-        (map.pressure === "" && percent !== null && percent >= 85)) {
+    // Only the owner interprets pressure; occupancy alone cannot distinguish
+    // a managed cache from admission-critical flow state.
+    if (map.pressure === "warning" || map.pressure === "degraded") {
       high++;
     }
   }

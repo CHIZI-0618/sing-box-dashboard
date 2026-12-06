@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import {
   ebpfDiagnosticsJson,
+  ebpfSelectedBackend,
   SUPPORTED_EBPF_SCHEMA_VERSION,
   comparableEBPFSample,
   comparableEBPFSource,
@@ -400,7 +401,7 @@ function InboundSection(props: {
             <>
               <DataLine
                 label={t("Self-bypass decision")}
-                value={inbound.selfBypass?.decision}
+                value={ebpfSelectedBackend(inbound.selections["self.self_bypass"]) ?? t("Unverified")}
                 mono
               />
               <DataLine
@@ -474,6 +475,26 @@ function InboundSection(props: {
                 />
               )}
             </>
+          )}
+          {Object.keys(inbound.selections).length > 0 && (
+            <details className={styles.counterDetails}>
+              <summary>{t("Backend selection")}</summary>
+              <div className={styles.counterBody}>
+                {Object.entries(inbound.selections).sort(([a], [b]) => a.localeCompare(b)).map(([name, selection]) => (
+                  <div className={styles.item} key={name}>
+                    <DataLine label={name} value={ebpfSelectedBackend(selection) ?? t("Unverified")} mono />
+                    <DataLine label={t("Requested backend")} value={selection.requested || "-"} mono />
+                    <DataLine label={t("Capability probe")} value={selection.probed || "unknown"} mono />
+                    <DataLine label={t("Verification stage")} value={selection.stage || "-"} mono />
+                    {selection.fallbackReason && <DataLine label={t("Fallback reason")} value={selection.fallbackReason} mono />}
+                    {selection.fallbackAttempts.map((attempt, index) => (
+                      <DataLine key={index} label={`${attempt.candidate} · ${attempt.stage}`}
+                        value={`${attempt.reason}${attempt.detail ? `: ${attempt.detail}` : ""}`} mono />
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </details>
           )}
           {inbound.local?.cgroupAttachMode && inbound.udp && (
             <>
@@ -671,6 +692,15 @@ function InboundSection(props: {
                     <DataLine label={t("Instance slot")} value={attachment.slot} mono />
                     <DataLine label={t("Framing")} value={attachment.framing || "-"} mono />
                     <DataLine label={t("Mechanism")} value={attachment.mechanism || "-"} mono />
+                    {Object.entries(attachment.selections).map(([name, selection]) => (
+                      <div key={name}>
+                        <DataLine label={name} value={ebpfSelectedBackend(selection) ?? t("Unverified")} mono />
+                        {selection.fallbackAttempts.map((attempt, n) => (
+                          <DataLine key={n} label={`${attempt.candidate} · ${attempt.stage}`}
+                            value={`${attempt.reason}${attempt.detail ? `: ${attempt.detail}` : ""}`} mono />
+                        ))}
+                      </div>
+                    ))}
                     <DataLine
                       label={t("ICMP echo reply")}
                       value={attachment.icmpEchoReply ? t("Enabled") : t("Disabled")}
@@ -968,7 +998,7 @@ function UDPRuntime(props: {
         <>
           <CounterLine
             label={t("Kernel ring-buffer drops")}
-            available={ebpfCounterSourceAvailable(props.inbound, "cgroup")}
+            available={inbound.recovery.cgroupRingbufDropsKnown}
             value={inbound.recovery.cgroupRingbufDrops}
             previous={previousCgroup?.recovery?.cgroupRingbufDrops}
           />
@@ -977,6 +1007,12 @@ function UDPRuntime(props: {
             value={inbound.recovery.cgroupQueueOverflows}
             previous={props.previous?.recovery?.cgroupQueueOverflows}
           />
+          <CounterLine label={t("Recovery deadline overflows")} value={inbound.recovery.cgroupDeadlineOverflows}
+            previous={previousCgroup?.recovery?.cgroupDeadlineOverflows} />
+          <CounterLine label={t("Recovery reader failures")} value={inbound.recovery.cgroupReaderFailures}
+            previous={previousCgroup?.recovery?.cgroupReaderFailures} />
+          <DataLine label={t("Recovery sweeps / partial / failed")}
+            value={`${formatCount(inbound.recovery.cgroupSweeps, language)} / ${formatCount(inbound.recovery.cgroupPartialSweeps, language)} / ${formatCount(inbound.recovery.cgroupSweepFailures, language)}`} mono />
         </>
       )}
       {reply && (
@@ -1230,8 +1266,8 @@ function MapItem(props: { map: EBPFMapDiagnostics; language: string }) {
   const { t } = useI18n();
   const map = props.map;
   const occupancyRecoveryFailed = map.pressure === "recovery_failed";
-  const occupancyNotApplicable = map.pressure === "not_applicable";
-  const collected = map.supported && map.error === "" && map.occupancyMode !== "partial_scan";
+  const occupancyNotApplicable = map.pressure === "not_applicable" || map.metadata?.observation === "non_observable";
+  const collected = !occupancyNotApplicable && map.supported && map.error === "" && map.occupancyMode !== "partial_scan";
   const occupancyConfigured =
     map.category === "configured_policy" && collected && !occupancyRecoveryFailed && !occupancyNotApplicable;
   const percent = collected && !occupancyConfigured ? occupancyPercent(map.entries, map.maxEntries) : null;
@@ -1259,6 +1295,13 @@ function MapItem(props: { map: EBPFMapDiagnostics; language: string }) {
         </span>
       </div>
       <DataLine label="ID" value={map.id} mono />
+      {map.metadata && <>
+        <DataLine label={t("Map purpose")} value={map.metadata.purpose || "-"} mono />
+        <DataLine label={t("Map lifecycle")} value={map.metadata.lifecycle || "-"} mono />
+        <DataLine label={t("Occupancy observation")} value={map.metadata.observation || "-"} mono />
+        {map.metadata.warningPercent > 0 && <DataLine label={t("Pressure thresholds")}
+          value={`${map.metadata.warningPercent}% / ${map.metadata.criticalPercent}%`} mono />}
+      </>}
       {map.occupancyMode !== "" && <DataLine label={t("Occupancy mode")} value={map.occupancyMode} mono />}
       {map.evictionMode !== "" && <DataLine label={t("Eviction mode")} value={map.evictionMode} mono />}
       {map.allocationMode !== "" && <DataLine label={t("Allocation mode")} value={map.allocationMode} mono />}

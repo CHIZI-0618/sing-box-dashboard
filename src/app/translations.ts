@@ -12,6 +12,19 @@ export const LANGUAGES: { value: Language; label: string }[] = [
 ];
 
 export const TRANSLATIONS = {
+  "Backend selection": { "zh-Hans": "后端选择", "zh-Hant": "後端選擇", "fa": "انتخاب backend", "ru": "Выбор backend" },
+  "Requested backend": { "zh-Hans": "请求的后端", "zh-Hant": "請求的後端", "fa": "backend درخواستی", "ru": "Запрошенный backend" },
+  "Capability probe": { "zh-Hans": "能力初筛", "zh-Hant": "能力初篩", "fa": "بررسی قابلیت", "ru": "Проверка возможностей" },
+  "Verification stage": { "zh-Hans": "实际验证阶段", "zh-Hant": "實際驗證階段", "fa": "مرحله تأیید", "ru": "Этап подтверждения" },
+  "Unverified": { "zh-Hans": "尚未验证", "zh-Hant": "尚未驗證", "fa": "تأیید نشده", "ru": "Не подтверждено" },
+  "Fallback reason": { "zh-Hans": "回退原因", "zh-Hant": "回退原因", "fa": "دلیل مسیر جایگزین", "ru": "Причина резервного выбора" },
+  "Map purpose": { "zh-Hans": "Map 用途", "zh-Hant": "Map 用途", "fa": "کاربرد map", "ru": "Назначение map" },
+  "Map lifecycle": { "zh-Hans": "Map 生命周期", "zh-Hant": "Map 生命週期", "fa": "چرخه عمر map", "ru": "Жизненный цикл map" },
+  "Occupancy observation": { "zh-Hans": "占用观测方式", "zh-Hant": "佔用觀測方式", "fa": "روش مشاهده اشغال", "ru": "Наблюдение заполнения" },
+  "Pressure thresholds": { "zh-Hans": "压力阈值", "zh-Hant": "壓力閾值", "fa": "آستانه‌های فشار", "ru": "Пороги заполнения" },
+  "Recovery deadline overflows": { "zh-Hans": "恢复截止队列溢出", "zh-Hant": "恢復截止佇列溢位", "fa": "سرریز مهلت‌های بازیابی", "ru": "Переполнения очереди сроков восстановления" },
+  "Recovery reader failures": { "zh-Hans": "恢复事件读取失败", "zh-Hant": "恢復事件讀取失敗", "fa": "خطاهای خواندن بازیابی", "ru": "Ошибки чтения событий восстановления" },
+  "Recovery sweeps / partial / failed": { "zh-Hans": "恢复扫描 / 未完成 / 失败", "zh-Hant": "恢復掃描 / 未完成 / 失敗", "fa": "پویش بازیابی / ناقص / ناموفق", "ru": "Сканирования / неполные / ошибки" },
   "Overview": { "zh-Hans": "概述", "zh-Hant": "概述", "fa": "نمای کلی", "ru": "Обзор" },
   "Groups": { "zh-Hans": "组", "zh-Hant": "組", "fa": "گروه‌ها", "ru": "Группы" },
   "Connections": { "zh-Hans": "连接", "zh-Hant": "連接", "fa": "اتصال‌ها", "ru": "Подключения" },

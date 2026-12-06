@@ -3,11 +3,13 @@ import { describe, expect, it } from "vitest";
 
 import {
   EBPFDiagnosticsResponseSchema,
+  EBPFBackendSelectionSchema,
   EBPFInboundDiagnosticsSchema,
   type EBPFInboundDiagnostics,
 } from "../gen/daemon/started_service_pb";
 import {
   ebpfDiagnosticsJson,
+  ebpfSelectedBackend,
   comparableEBPFSample,
   comparableEBPFSource,
   ebpfCounterAvailable,
@@ -49,6 +51,36 @@ function inboundSample(fields: MessageInitShape<typeof EBPFInboundDiagnosticsSch
 }
 
 describe("eBPF diagnostics helpers", () => {
+  it("requires runtime verification before displaying a selected backend", () => {
+    const candidate = create(EBPFBackendSelectionSchema, { requested: "sockmap", probed: "pass", selected: "sockmap" });
+    expect(ebpfSelectedBackend(candidate)).toBeNull();
+    candidate.verified = true;
+    candidate.selected = "direct";
+    expect(ebpfSelectedBackend(candidate)).toBe("direct");
+    expect(ebpfSelectedBackend(undefined)).toBeNull();
+  });
+
+  it("uses owner observability and never guesses pressure from occupancy", () => {
+    const runtime = create(EBPFDiagnosticsResponseSchema, { kernelRuntime: { mapOccupancy: { status: "pass", maps: [
+      { name: "renamed_storage", metadata: { observation: "non_observable", lifecycle: "socket" } },
+      { name: "full_cache", entries: 100, maxEntries: 100, supported: true, pressure: "managed" },
+      { name: "missing_state", entries: 100, maxEntries: 100, supported: true },
+    ] } } }).kernelRuntime;
+    expect(ebpfMapHealth(runtime)).toEqual({ total: 3, supported: 1, configured: 0, notApplicable: 1, unavailable: 1, high: 0 });
+    expect(ebpfMapPressure(runtime)).toBe("unavailable");
+  });
+
+  it("round-trips selection evidence, map metadata and independent recovery losses", () => {
+    const fixture = create(EBPFDiagnosticsResponseSchema, { schemaVersion: 37, inbounds: [{
+      selections: { "tc.udp_listener": { requested: "sockmap", probed: "pass", verified: true, selected: "direct", stage: "registration",
+        fallbackAttempts: [{ candidate: "sockmap", stage: "registration", reason: "rejected" }] } },
+      recovery: { cgroupRingbufDropsKnown: true, cgroupRingbufDrops: 2n, cgroupQueueOverflows: 3n, cgroupDeadlineOverflows: 4n, cgroupReaderFailures: 5n },
+    }], kernelRuntime: { mapOccupancy: { maps: [{ metadata: { purpose: "socket_metadata", lifecycle: "socket", observation: "non_observable" } }] } } });
+    const exported = JSON.parse(ebpfDiagnosticsJson(fixture));
+    expect(exported.inbounds[0].selections["tc.udp_listener"]).toMatchObject({ verified: true, selected: "direct", fallbackAttempts: [{ reason: "rejected" }] });
+    expect(exported.inbounds[0].recovery).toMatchObject({ cgroupRingbufDropsKnown: true, cgroupRingbufDrops: "2", cgroupQueueOverflows: "3", cgroupDeadlineOverflows: "4", cgroupReaderFailures: "5" });
+    expect(exported.kernelRuntime.mapOccupancy.maps[0].metadata.observation).toBe("non_observable");
+  });
   it("does not infer health or recovery from missing runtime groups", () => {
     const current = create(EBPFInboundDiagnosticsSchema, { state: "normal", kernelRuntime: {
       mapOccupancy: { status: "pass", maps: [{ supported: true, pressure: "healthy", entries: 1, maxEntries: 10 }] },
@@ -135,12 +167,12 @@ describe("eBPF diagnostics helpers", () => {
   it("does not report recovery when a deep pressure snapshot is followed by lightweight data", () => {
     const pressure = inboundSample({
       state: "normal",
-      kernelRuntime: { mapOccupancy: { status: "warning", maps: [{ entries: 9, maxEntries: 10, supported: true }] } },
+      kernelRuntime: { mapOccupancy: { status: "warning", maps: [{ entries: 9, maxEntries: 10, supported: true, pressure: "warning" }] } },
     });
     const lightweight = inboundSample({ state: "normal" });
     const recovered = inboundSample({
       state: "normal",
-      kernelRuntime: { mapOccupancy: { status: "pass", maps: [{ entries: 2, maxEntries: 10, supported: true }] } },
+      kernelRuntime: { mapOccupancy: { status: "pass", maps: [{ entries: 2, maxEntries: 10, supported: true, pressure: "healthy" }] } },
     });
     expect(ebpfMapPressure(pressure.kernelRuntime)).toBe("high");
     expect(ebpfMapPressure(lightweight.kernelRuntime)).toBe("not_collected");
@@ -226,7 +258,7 @@ describe("eBPF diagnostics helpers", () => {
         mapOccupancy: {
           maps: [
             { entries: 9, maxEntries: 10, supported: true, pressure: "warning" },
-            { entries: 1, maxEntries: 10, supported: true },
+            { entries: 1, maxEntries: 10, supported: true, pressure: "healthy" },
             {
               entries: 10, maxEntries: 10, supported: true, category: "runtime",
               pressure: "managed", evictionMode: "lru_safe_cache",
@@ -291,7 +323,7 @@ describe("eBPF diagnostics helpers", () => {
     expect(ebpfDiagnosticsSchemaVersion(current)).toBe(14);
 
     expect(ebpfDiagnosticsSchemaVersion(create(EBPFDiagnosticsResponseSchema))).toBe(0);
-    expect(SUPPORTED_EBPF_SCHEMA_VERSION).toBe(36);
+    expect(SUPPORTED_EBPF_SCHEMA_VERSION).toBe(37);
   });
 
   it("exports reply congestion and oversized losses independently", () => {
