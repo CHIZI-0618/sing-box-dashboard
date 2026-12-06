@@ -25,5 +25,6 @@ jobs:
       - run: pnpm generate
       - run: pnpm lint
       - run: pnpm lint:css
-      - run: pnpm test
+      - name: Test diagnostics schema fixtures and application
+        run: pnpm test
       - run: pnpm build
