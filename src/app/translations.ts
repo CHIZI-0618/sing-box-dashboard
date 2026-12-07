@@ -12,6 +12,14 @@ export const LANGUAGES: { value: Language; label: string }[] = [
 ];
 
 export const TRANSLATIONS = {
+  "Reclaim backend": { "zh-Hans": "回收后端", "zh-Hant": "回收後端", "fa": "backend بازیابی", "ru": "Механизм очистки" },
+  "Reconciliation interval": { "zh-Hans": "定期校准间隔", "zh-Hant": "定期校準間隔", "fa": "فاصله تطبیق دوره‌ای", "ru": "Интервал сверки" },
+  "Namespace checks / socket dumps / cookies": { "zh-Hans": "命名空间检查 / 套接字转储 / cookie", "zh-Hant": "命名空間檢查 / 通訊端傾印 / cookie", "fa": "بررسی namespace / تخلیه سوکت / cookie", "ru": "Проверки namespace / выгрузки сокетов / cookie" },
+  "Cumulative namespace / dump time": { "zh-Hans": "命名空间检查 / 转储累计耗时", "zh-Hant": "命名空間檢查 / 傾印累計耗時", "fa": "زمان تجمعی namespace / تخلیه", "ru": "Суммарное время проверки / выгрузки" },
+  "Destroy events / targeted reclaims": { "zh-Hans": "销毁事件 / 定向回收", "zh-Hant": "銷毀事件 / 定向回收", "fa": "رویدادهای نابودی / بازیابی هدفمند", "ru": "События удаления / адресная очистка" },
+  "Destroy notification loss incidents": { "zh-Hans": "销毁通知丢失事件次数", "zh-Hant": "銷毀通知遺失事件次數", "fa": "رخدادهای از دست رفتن اعلان نابودی", "ru": "Случаи потери уведомлений об удалении" },
+  "Destroy notification queue overflows": { "zh-Hans": "销毁通知队列溢出", "zh-Hant": "銷毀通知佇列溢位", "fa": "سرریز صف اعلان نابودی", "ru": "Переполнения очереди уведомлений об удалении" },
+  "Destroy notification reader failures": { "zh-Hans": "销毁通知读取失败", "zh-Hant": "銷毀通知讀取失敗", "fa": "خطاهای خواندن اعلان نابودی", "ru": "Ошибки чтения уведомлений об удалении" },
   "Released-socket reclaim pressure": { "zh-Hans": "已关闭套接字回收压力", "zh-Hant": "已關閉通訊端回收壓力", "fa": "فشار بازیابی سوکت‌های بسته", "ru": "Давление при очистке закрытых сокетов" },
   "Reclaim scans / entries / duplicates": { "zh-Hans": "回收扫描 / 条目 / 重复候选", "zh-Hant": "回收掃描 / 項目 / 重複候選", "fa": "پویش بازیابی / ورودی / تکراری", "ru": "Сканирования / записи / дубликаты" },
   "Released sockets reclaimed": { "zh-Hans": "已回收的关闭套接字", "zh-Hant": "已回收的關閉通訊端", "fa": "سوکت‌های بسته بازیابی‌شده", "ru": "Очищенные закрытые сокеты" },

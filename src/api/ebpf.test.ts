@@ -71,18 +71,24 @@ describe("eBPF diagnostics helpers", () => {
   });
 
   it("round-trips selection evidence, map metadata and independent recovery losses", () => {
-    const fixture = create(EBPFDiagnosticsResponseSchema, { schemaVersion: 39, inbounds: [{
+    const fixture = create(EBPFDiagnosticsResponseSchema, { schemaVersion: 40, inbounds: [{
       selections: { "tc.udp_listener": { requested: "sockmap", probed: "pass", verified: true, selected: "direct", stage: "registration",
         fallbackAttempts: [{ candidate: "sockmap", stage: "registration", reason: "rejected" }] } },
       recovery: { cgroupRingbufDropsKnown: true, cgroupRingbufDrops: 2n, cgroupQueueOverflows: 3n, cgroupDeadlineOverflows: 4n, cgroupReaderFailures: 5n,
         cgroupReclaim: { scans: 6n, scannedEntries: 7n, candidateDuplicates: 8n, reclaimedSockets: 9n,
-          skippedScans: 10n, lastSkipReason: "namespace_unverified", failures: 11n, pressure: true, pressureActivations: 12n } },
+          skippedScans: 10n, lastSkipReason: "namespace_unverified", failures: 11n, pressure: true, pressureActivations: 12n,
+          namespaceChecks: 100n, socketDumps: 2n, dumpCookies: 3n, namespaceTimeNS: 5000000n, dumpTimeNS: 1000000n,
+          backend: "sock_diag_destroy", fallbackReason: "test fallback", reconcileIntervalNS: 30000000000n,
+          destroyEvents: 8n, destroyReclaimed: 7n, destroyLossIncidents: 1n, destroyQueueOverflows: 2n, destroyReaderFailures: 3n } },
     }], kernelRuntime: { mapOccupancy: { maps: [{ observationFallback: "kernel_count_unavailable", metadata: { purpose: "socket_metadata", lifecycle: "socket", observation: "non_observable" } }] } } });
     const exported = JSON.parse(ebpfDiagnosticsJson(fixture));
     expect(exported.inbounds[0].selections["tc.udp_listener"]).toMatchObject({ verified: true, selected: "direct", fallbackAttempts: [{ reason: "rejected" }] });
     expect(exported.inbounds[0].recovery).toMatchObject({ cgroupRingbufDropsKnown: true, cgroupRingbufDrops: "2", cgroupQueueOverflows: "3", cgroupDeadlineOverflows: "4", cgroupReaderFailures: "5" });
     expect(exported.inbounds[0].recovery.cgroupReclaim).toEqual({ scans: "6", scannedEntries: "7", candidateDuplicates: "8", reclaimedSockets: "9",
-      skippedScans: "10", lastSkipReason: "namespace_unverified", failures: "11", pressure: true, pressureActivations: "12" });
+      skippedScans: "10", lastSkipReason: "namespace_unverified", failures: "11", pressure: true, pressureActivations: "12",
+      namespaceChecks: "100", socketDumps: "2", dumpCookies: "3", namespaceTimeNS: "5000000", dumpTimeNS: "1000000",
+      backend: "sock_diag_destroy", fallbackReason: "test fallback", reconcileIntervalNS: "30000000000",
+      destroyEvents: "8", destroyReclaimed: "7", destroyLossIncidents: "1", destroyQueueOverflows: "2", destroyReaderFailures: "3" });
     expect(exported.kernelRuntime.mapOccupancy.maps[0].metadata.observation).toBe("non_observable");
     expect(exported.kernelRuntime.mapOccupancy.maps[0].observationFallback).toBe("kernel_count_unavailable");
   });
@@ -91,7 +97,10 @@ describe("eBPF diagnostics helpers", () => {
     const measured = inboundSample({ recovery: { cgroupReclaim: {} } });
     expect(absent.recovery?.cgroupReclaim).toBeUndefined();
     expect(measured.recovery?.cgroupReclaim?.scans).toBe(0n);
-    const history = inboundSample({ state: "normal", recovery: { cgroupReclaim: { skippedScans: 3n, lastSkipReason: "not_required" } } });
+    const history = inboundSample({ state: "normal", recovery: { cgroupReclaim: {
+      skippedScans: 3n, lastSkipReason: "not_required", backend: "socket_diag", fallbackReason: "reader failed",
+      destroyLossIncidents: 2n, destroyQueueOverflows: 3n, destroyReaderFailures: 1n,
+    } } });
     expect(ebpfInboundHealth(history)).toBe(ebpfInboundHealth(inboundSample({ state: "normal" })));
   });
   it("does not infer health or recovery from missing runtime groups", () => {
@@ -336,7 +345,7 @@ describe("eBPF diagnostics helpers", () => {
     expect(ebpfDiagnosticsSchemaVersion(current)).toBe(14);
 
     expect(ebpfDiagnosticsSchemaVersion(create(EBPFDiagnosticsResponseSchema))).toBe(0);
-    expect(SUPPORTED_EBPF_SCHEMA_VERSION).toBe(39);
+    expect(SUPPORTED_EBPF_SCHEMA_VERSION).toBe(40);
   });
 
   it("exports reply congestion and oversized losses independently", () => {

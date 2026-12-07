@@ -23,7 +23,7 @@ import {
   worstEBPFState,
   type EBPFHealthKind as HealthKind,
 } from "../api/ebpf";
-import { formatDateTime, formatMemoryBytes } from "../api/format";
+import { formatDateTime, formatDurationMs, formatMemoryBytes } from "../api/format";
 import { useQuery } from "../api/query";
 import { useApi } from "../app/context";
 import { showError } from "../app/errorStore";
@@ -1017,6 +1017,28 @@ function UDPRuntime(props: {
             value={`${formatCount(inbound.recovery.cgroupSweeps, language)} / ${formatCount(inbound.recovery.cgroupPartialSweeps, language)} / ${formatCount(inbound.recovery.cgroupSweepFailures, language)}`} mono />
           {reclaim && (
             <>
+              <DataLine label={t("Reclaim backend")} value={reclaim.backend || t("Unverified")} mono />
+              <DataLine label={t("Reconciliation interval")}
+                value={reclaim.reconcileIntervalNS > 0n ? formatDurationMs(Number(reclaim.reconcileIntervalNS) / 1e6) : t("Unknown")} mono />
+              <DataLine label={t("Namespace checks / socket dumps / cookies")}
+                value={`${formatCount(reclaim.namespaceChecks, language)} / ${formatCount(reclaim.socketDumps, language)} / ${formatCount(reclaim.dumpCookies, language)}`} mono />
+              <DataLine label={t("Cumulative namespace / dump time")}
+                value={`${formatDurationMs(Number(reclaim.namespaceTimeNS) / 1e6)} / ${formatDurationMs(Number(reclaim.dumpTimeNS) / 1e6)}`} mono />
+              {reclaim.fallbackReason !== "" && (
+                <DataLine label={t("Fallback reason")} value={reclaim.fallbackReason} mono />
+              )}
+              {(reclaim.backend === "sock_diag_destroy" || reclaim.fallbackReason !== "") && (
+                <>
+                  <DataLine label={t("Destroy events / targeted reclaims")}
+                    value={`${formatCount(reclaim.destroyEvents, language)} / ${formatCount(reclaim.destroyReclaimed, language)}`} mono />
+                  <CounterLine label={t("Destroy notification loss incidents")} value={reclaim.destroyLossIncidents}
+                    previous={previousReclaim?.destroyLossIncidents} />
+                  <CounterLine label={t("Destroy notification queue overflows")} value={reclaim.destroyQueueOverflows}
+                    previous={previousReclaim?.destroyQueueOverflows} />
+                  <CounterLine label={t("Destroy notification reader failures")} value={reclaim.destroyReaderFailures}
+                    previous={previousReclaim?.destroyReaderFailures} />
+                </>
+              )}
               <DataLine label={t("Released-socket reclaim pressure")}
                 value={reclaim.pressure ? t("Active") : t("Normal")} />
               <DataLine label={t("Reclaim scans / entries / duplicates")}
