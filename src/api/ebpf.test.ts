@@ -324,7 +324,7 @@ describe("eBPF diagnostics helpers", () => {
     expect(ebpfDiagnosticsSchemaVersion(current)).toBe(14);
 
     expect(ebpfDiagnosticsSchemaVersion(create(EBPFDiagnosticsResponseSchema))).toBe(0);
-    expect(SUPPORTED_EBPF_SCHEMA_VERSION).toBe(37);
+    expect(SUPPORTED_EBPF_SCHEMA_VERSION).toBe(38);
   });
 
   it("exports reply congestion and oversized losses independently", () => {
