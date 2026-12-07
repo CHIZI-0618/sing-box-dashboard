@@ -967,6 +967,8 @@ function UDPRuntime(props: {
   const nat = inbound.udp?.nat;
   const receive = inbound.udp?.receive ?? [];
   const previousCgroup = comparableEBPFSource(inbound, props.previous, "cgroup");
+  const reclaim = inbound.recovery?.cgroupReclaim;
+  const previousReclaim = previousCgroup?.recovery?.cgroupReclaim;
   return (
     <Card title={t("UDP runtime")}>
       <DataLine label={t("Sessions")} value={inbound.udp ? formatCount(inbound.udp.sessionCount, language) : t("Unknown")} mono />
@@ -1013,6 +1015,25 @@ function UDPRuntime(props: {
             previous={previousCgroup?.recovery?.cgroupReaderFailures} />
           <DataLine label={t("Recovery sweeps / partial / failed")}
             value={`${formatCount(inbound.recovery.cgroupSweeps, language)} / ${formatCount(inbound.recovery.cgroupPartialSweeps, language)} / ${formatCount(inbound.recovery.cgroupSweepFailures, language)}`} mono />
+          {reclaim && (
+            <>
+              <DataLine label={t("Released-socket reclaim pressure")}
+                value={reclaim.pressure ? t("Active") : t("Normal")} />
+              <DataLine label={t("Reclaim scans / entries / duplicates")}
+                value={`${formatCount(reclaim.scans, language)} / ${formatCount(reclaim.scannedEntries, language)} / ${formatCount(reclaim.candidateDuplicates, language)}`} mono />
+              <CounterLine label={t("Released sockets reclaimed")} value={reclaim.reclaimedSockets}
+                previous={previousReclaim?.reclaimedSockets} />
+              <CounterLine label={t("Released-socket reclaim failures")} value={reclaim.failures}
+                previous={previousReclaim?.failures} failure />
+              <DataLine label={t("Skipped reclaim scans")}
+                value={formatCount(reclaim.skippedScans, language)} mono />
+              {reclaim.lastSkipReason !== "" && (
+                <DataLine label={t("Last reclaim skip reason")} value={reclaim.lastSkipReason} mono />
+              )}
+              <DataLine label={t("Reclaim pressure activations")}
+                value={formatCount(reclaim.pressureActivations, language)} mono />
+            </>
+          )}
         </>
       )}
       {reply && (

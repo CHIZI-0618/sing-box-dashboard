@@ -12,6 +12,13 @@ export const LANGUAGES: { value: Language; label: string }[] = [
 ];
 
 export const TRANSLATIONS = {
+  "Released-socket reclaim pressure": { "zh-Hans": "已关闭套接字回收压力", "zh-Hant": "已關閉通訊端回收壓力", "fa": "فشار بازیابی سوکت‌های بسته", "ru": "Давление при очистке закрытых сокетов" },
+  "Reclaim scans / entries / duplicates": { "zh-Hans": "回收扫描 / 条目 / 重复候选", "zh-Hant": "回收掃描 / 項目 / 重複候選", "fa": "پویش بازیابی / ورودی / تکراری", "ru": "Сканирования / записи / дубликаты" },
+  "Released sockets reclaimed": { "zh-Hans": "已回收的关闭套接字", "zh-Hant": "已回收的關閉通訊端", "fa": "سوکت‌های بسته بازیابی‌شده", "ru": "Очищенные закрытые сокеты" },
+  "Released-socket reclaim failures": { "zh-Hans": "已关闭套接字回收失败", "zh-Hant": "已關閉通訊端回收失敗", "fa": "خطاهای بازیابی سوکت‌های بسته", "ru": "Ошибки очистки закрытых сокетов" },
+  "Skipped reclaim scans": { "zh-Hans": "已跳过的回收扫描", "zh-Hant": "已略過的回收掃描", "fa": "پویش‌های بازیابی ردشده", "ru": "Пропущенные сканирования очистки" },
+  "Last reclaim skip reason": { "zh-Hans": "上次跳过回收的原因", "zh-Hant": "上次略過回收的原因", "fa": "آخرین دلیل رد بازیابی", "ru": "Причина последнего пропуска очистки" },
+  "Reclaim pressure activations": { "zh-Hans": "进入回收压力模式次数", "zh-Hant": "進入回收壓力模式次數", "fa": "دفعات فعال‌شدن فشار بازیابی", "ru": "Число включений режима давления" },
   "Backend selection": { "zh-Hans": "后端选择", "zh-Hant": "後端選擇", "fa": "انتخاب backend", "ru": "Выбор backend" },
   "Requested backend": { "zh-Hans": "请求的后端", "zh-Hant": "請求的後端", "fa": "backend درخواستی", "ru": "Запрошенный backend" },
   "Capability probe": { "zh-Hans": "能力初筛", "zh-Hant": "能力初篩", "fa": "بررسی قابلیت", "ru": "Проверка возможностей" },

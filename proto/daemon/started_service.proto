@@ -1035,6 +1035,19 @@ message EBPFRecoveryStatus {
   uint64 cgroupPartialSweeps = 14;
   uint64 cgroupSweepFailures = 15;
   bool cgroupRingbufDropsKnown = 16;
+  EBPFCgroupReclaimDiagnostics cgroupReclaim = 17;
+}
+
+message EBPFCgroupReclaimDiagnostics {
+  uint64 scans = 1;
+  uint64 scannedEntries = 2;
+  uint64 candidateDuplicates = 3;
+  uint64 reclaimedSockets = 4;
+  uint64 skippedScans = 5;
+  string lastSkipReason = 6;
+  uint64 failures = 7;
+  bool pressure = 8;
+  uint64 pressureActivations = 9;
 }
 
 message EBPFPolicyStatus {

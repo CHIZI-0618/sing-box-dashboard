@@ -12,7 +12,7 @@ import {
 } from "../gen/daemon/started_service_pb";
 import type { DelayTone } from "./format";
 
-export const SUPPORTED_EBPF_SCHEMA_VERSION = 38;
+export const SUPPORTED_EBPF_SCHEMA_VERSION = 39;
 
 /** A successful feature probe alone never identifies a running backend. */
 export function ebpfSelectedBackend(selection: EBPFBackendSelection | undefined): string | null {
