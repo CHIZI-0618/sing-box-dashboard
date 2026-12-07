@@ -1,6 +1,6 @@
 # eBPF diagnostics
 
-The dashboard consumes sing-box diagnostics schema 37. Keep the source protobuf
+The dashboard consumes sing-box diagnostics schema 38. Keep the source protobuf
 in `proto/daemon/started_service.proto` synchronized with `sing-box/ebpf-inbound`.
 Run `pnpm generate:dev` when developing both repositories locally. CI checks the
 source contract against that branch and regenerates bindings before testing.
@@ -21,6 +21,9 @@ lifecycle, occupancy observation and pressure thresholds. `non_observable` is
 neutral; missing pressure is unavailable. A full managed cache or fixed policy
 map must not be classified by raw occupancy percentage. Use the owner's
 `pressure` result for health and retain deep-snapshot collection errors.
+`kernel_count` is approximate during concurrent churn. When that optional
+observation is unavailable or omitted, display `observationFallback` and the
+bounded enumeration result instead of treating a missing count as an empty map.
 
 ## Recovery
 

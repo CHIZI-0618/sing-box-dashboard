@@ -71,15 +71,16 @@ describe("eBPF diagnostics helpers", () => {
   });
 
   it("round-trips selection evidence, map metadata and independent recovery losses", () => {
-    const fixture = create(EBPFDiagnosticsResponseSchema, { schemaVersion: 37, inbounds: [{
+    const fixture = create(EBPFDiagnosticsResponseSchema, { schemaVersion: 38, inbounds: [{
       selections: { "tc.udp_listener": { requested: "sockmap", probed: "pass", verified: true, selected: "direct", stage: "registration",
         fallbackAttempts: [{ candidate: "sockmap", stage: "registration", reason: "rejected" }] } },
       recovery: { cgroupRingbufDropsKnown: true, cgroupRingbufDrops: 2n, cgroupQueueOverflows: 3n, cgroupDeadlineOverflows: 4n, cgroupReaderFailures: 5n },
-    }], kernelRuntime: { mapOccupancy: { maps: [{ metadata: { purpose: "socket_metadata", lifecycle: "socket", observation: "non_observable" } }] } } });
+    }], kernelRuntime: { mapOccupancy: { maps: [{ observationFallback: "kernel_count_unavailable", metadata: { purpose: "socket_metadata", lifecycle: "socket", observation: "non_observable" } }] } } });
     const exported = JSON.parse(ebpfDiagnosticsJson(fixture));
     expect(exported.inbounds[0].selections["tc.udp_listener"]).toMatchObject({ verified: true, selected: "direct", fallbackAttempts: [{ reason: "rejected" }] });
     expect(exported.inbounds[0].recovery).toMatchObject({ cgroupRingbufDropsKnown: true, cgroupRingbufDrops: "2", cgroupQueueOverflows: "3", cgroupDeadlineOverflows: "4", cgroupReaderFailures: "5" });
     expect(exported.kernelRuntime.mapOccupancy.maps[0].metadata.observation).toBe("non_observable");
+    expect(exported.kernelRuntime.mapOccupancy.maps[0].observationFallback).toBe("kernel_count_unavailable");
   });
   it("does not infer health or recovery from missing runtime groups", () => {
     const current = create(EBPFInboundDiagnosticsSchema, { state: "normal", kernelRuntime: {

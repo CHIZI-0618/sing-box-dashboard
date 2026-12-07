@@ -1303,6 +1303,7 @@ function MapItem(props: { map: EBPFMapDiagnostics; language: string }) {
           value={`${map.metadata.warningPercent}% / ${map.metadata.criticalPercent}%`} mono />}
       </>}
       {map.occupancyMode !== "" && <DataLine label={t("Occupancy mode")} value={map.occupancyMode} mono />}
+      {map.observationFallback !== "" && <DataLine label={t("Occupancy fallback")} value={map.observationFallback} mono />}
       {map.evictionMode !== "" && <DataLine label={t("Eviction mode")} value={map.evictionMode} mono />}
       {map.allocationMode !== "" && <DataLine label={t("Allocation mode")} value={map.allocationMode} mono />}
       {map.occupancyReason !== "" && <DataLine label={t("Occupancy reason")} value={map.occupancyReason} mono />}

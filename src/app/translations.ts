@@ -400,6 +400,7 @@ export const TRANSLATIONS = {
   "Program maps": { "zh-Hans": "关联 map", "zh-Hant": "關聯 map", "fa": "نقشه‌های برنامه", "ru": "Карты программы" },
   "Entries": { "zh-Hans": "条目", "zh-Hant": "項目", "fa": "ورودی‌ها", "ru": "Записи" },
   "Occupancy mode": { "zh-Hans": "占用统计方式", "zh-Hant": "佔用統計方式", "fa": "روش آمار اشغال", "ru": "Метод заполнения" },
+  "Occupancy fallback": { "zh-Hans": "占用统计回退", "zh-Hant": "佔用統計回退", "fa": "مسیر جایگزین آمار اشغال", "ru": "Резервный способ подсчёта" },
   "Allocation mode": { "zh-Hans": "内存分配方式", "zh-Hant": "記憶體分配方式", "fa": "روش تخصیص حافظه", "ru": "Режим выделения памяти" },
   "Occupancy reason": { "zh-Hans": "占用统计说明", "zh-Hant": "佔用統計說明", "fa": "توضیح آمار اشغال", "ru": "Пояснение заполнения" },
   "Entry breakdown": { "zh-Hans": "条目分类", "zh-Hant": "項目分類", "fa": "تفکیک ورودی‌ها", "ru": "Состав записей" },
