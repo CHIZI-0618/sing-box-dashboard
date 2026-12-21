@@ -5,6 +5,7 @@ export const MIN_API_VERSION = {
   taildrop: 4,
   tailscaleReauthenticate: 5,
   unifiedVPN: 6,
+  ebpf: 6,
 } as const;
 
 export type Capability = keyof typeof MIN_API_VERSION;

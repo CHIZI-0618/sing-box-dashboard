@@ -1,6 +1,6 @@
 import type { DescMessage, DescMethodBiDiStreaming } from "@bufbuild/protobuf";
 import type { Client, Transport } from "@connectrpc/connect";
-import { createClient } from "@connectrpc/connect";
+import { Code, ConnectError, createClient } from "@connectrpc/connect";
 import { createGrpcWebTransport } from "@connectrpc/connect-web";
 
 import { MIN_API_VERSION } from "../app/capabilities";
@@ -10,6 +10,7 @@ import {
   ConnectionEventType,
   type ConnectionEvents,
   DeprecatedWarning,
+  type EBPFDiagnosticsResponse,
   Group,
   GroupItem,
   LogLevel,
@@ -27,6 +28,7 @@ import {
 } from "./bidirectional";
 import { serverConnectUrl, type Server } from "./config";
 import { consumeBatches, StreamStore } from "./stream";
+import { QueryStore } from "./query";
 import { unifiedVPN, type VPNData, type VPNResponse, type VPNService } from "./vpn";
 import { legacyVPN } from "./vpnLegacy";
 
@@ -137,10 +139,13 @@ export class DaemonApi {
   readonly tailscale: StreamStore<TailscaleData>;
   readonly vpn: StreamStore<VPNData>;
   readonly usbip: StreamStore<UsbipData>;
+  readonly ebpfDiagnostics: QueryStore<EBPFDiagnosticsResponse>;
+  readonly ebpfDeepDiagnostics: QueryStore<EBPFDiagnosticsResponse>;
 
   private vpnService: VPNService;
 
   private logSequence = 0;
+  private versionCache: ServerInfo | null = null;
 
   constructor(config: Server, language: string, t: Translate, transport?: Transport) {
     this.config = config;
@@ -156,6 +161,7 @@ export class DaemonApi {
       () => ({ status: null, serverInfo: null }),
       async ({ signal, update }) => {
         const serverInfo = await this.client.getVersion({}, { signal });
+        this.versionCache = { version: serverInfo.version, apiVersion: serverInfo.apiVersion };
         this.vpnService = serverInfo.apiVersion >= MIN_API_VERSION.unifiedVPN ? unified : legacy;
         this.vpn.reconnectNow();
         for await (const status of this.client.subscribeServiceStatus({}, { signal })) {
@@ -280,6 +286,15 @@ export class DaemonApi {
         }
       },
     );
+
+    this.ebpfDiagnostics = new QueryStore<EBPFDiagnosticsResponse>(async (signal) => {
+      await this.requireApiVersion(MIN_API_VERSION.ebpf);
+      return this.client.getEBPFDiagnostics({}, { signal });
+    });
+    this.ebpfDeepDiagnostics = new QueryStore<EBPFDiagnosticsResponse>(async (signal) => {
+      await this.requireApiVersion(MIN_API_VERSION.ebpf);
+      return this.client.getEBPFDiagnostics({ deep: true }, { signal });
+    });
   }
 
   openBidirectionalStream<I extends DescMessage, O extends DescMessage>(
@@ -346,6 +361,16 @@ export class DaemonApi {
 
   async clearLogs(): Promise<void> {
     await this.client.clearLogs({});
+  }
+
+  private async requireApiVersion(min: number): Promise<void> {
+    if (!this.versionCache) {
+      const response = await this.client.getVersion({});
+      this.versionCache = { version: response.version, apiVersion: response.apiVersion };
+    }
+    if (this.versionCache.apiVersion < min) {
+      throw new ConnectError(`requires server API version ${min}`, Code.Unimplemented);
+    }
   }
 
   async getStartedAt(): Promise<number> {

@@ -2,22 +2,51 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [dev]
   pull_request:
 
 jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: true
       - uses: pnpm/action-setup@v6.1.1
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Check eBPF diagnostics schema against sing-box
+        run: |
+          curl --fail --location --retry 3 https://raw.githubusercontent.com/CHIZI-0618/sing-box/ebpf-inbound/daemon/started_service.proto -o /tmp/sing-box-started_service.proto
+          python3 - <<'PY'
+          import difflib
+          import re
+          from pathlib import Path
+
+          def ebpf_messages(path):
+              lines = Path(path).read_text().splitlines()
+              result = []
+              capture = False
+              depth = 0
+              for line in lines:
+                  if not capture and re.match(r'^message EBPF[A-Za-z0-9_]*\s*\{', line):
+                      capture = True
+                      depth = 0
+                  if capture:
+                      result.append(line)
+                      depth += line.count('{') - line.count('}')
+                      if depth == 0:
+                          capture = False
+              return [line + '\n' for line in result]
+
+          expected = ebpf_messages('/tmp/sing-box-started_service.proto')
+          actual = ebpf_messages('proto/daemon/started_service.proto')
+          if expected != actual:
+              raise SystemExit(''.join(difflib.unified_diff(actual, expected, fromfile='dashboard', tofile='sing-box')))
+          PY
       - run: pnpm generate
       - run: pnpm lint
       - run: pnpm lint:css

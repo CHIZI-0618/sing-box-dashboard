@@ -38,9 +38,15 @@ async function loadDictionary(language: Language): Promise<void> {
 }
 
 function translate(language: Language, dictionary: Dictionary, key: MessageKey, params?: TranslateParams): string {
-  const entry = dictionary[key];
+  const entry = Object.hasOwn(dictionary, key)
+    ? dictionary[key as keyof Dictionary]
+    : undefined;
   let text: string;
-  if (typeof entry === "string") {
+  if (entry === undefined) {
+    // Feature-specific views may add messages without expanding every locale
+    // dictionary at once. Their English source text is also the fallback key.
+    text = key;
+  } else if (typeof entry === "string") {
     text = entry;
   } else {
     const count = typeof params?.count === "number" ? params.count : null;

@@ -57,6 +57,7 @@ export function ToolsView() {
       <div className="settings-stack">
         {started && <EndpointRows />}
         {started && supportsUsbip && <UsbipServerRows />}
+        {started && <RuntimeDiagnosticsRows />}
         <div>
           <div className="list-section-title">{t("Network")}</div>
           <div className="nav-list">
@@ -69,6 +70,26 @@ export function ToolsView() {
           </div>
         </div>
         <DebugRows />
+      </div>
+    </div>
+  );
+}
+
+function RuntimeDiagnosticsRows() {
+  const { t } = useI18n();
+  const supported = useSupportsCapability("ebpf");
+  if (!supported) {
+    return null;
+  }
+  return (
+    <div>
+      <div className="list-section-title">{t("Runtime Diagnostics")}</div>
+      <div className="nav-list">
+        <NavRow
+          icon="memory"
+          title={t("eBPF Diagnostics")}
+          onClick={() => navigate("tools/ebpf")}
+        />
       </div>
     </div>
   );
