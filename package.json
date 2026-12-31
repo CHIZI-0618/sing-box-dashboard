@@ -14,7 +14,7 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "generate": "buf generate && node scripts/gen-icons.mjs && node scripts/gen-terminal-themes.mjs",
-    "generate:dev": "cp ../sing-box/daemon/started_service.proto proto/daemon/started_service.proto && buf generate",
+    "generate:dev": "python3 scripts/check-ebpf.py --sync ../sing-box && buf generate",
     "lint": "eslint src scripts eslint.config.js vite.config.ts",
     "lint:css": "stylelint \"src/**/*.css\"",
     "check:locales": "node scripts/check-locales.mjs",

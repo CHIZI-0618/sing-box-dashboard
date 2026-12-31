@@ -1,9 +1,13 @@
 # eBPF diagnostics
 
-The dashboard consumes sing-box diagnostics schema 40. Keep the source protobuf
-in `proto/daemon/started_service.proto` synchronized with `sing-box/ebpf-inbound`.
-Run `pnpm generate:dev` when developing both repositories locally. CI checks the
-source contract against that branch and regenerates bindings before testing.
+The dashboard consumes sing-box diagnostics schema 40. The vendored
+`proto/daemon/started_service.proto` imports `daemon/ebpf_diagnostics.proto`.
+Run `pnpm generate:dev` with a sibling sing-box checkout on ebpf-inbound.
+It copies the diagnostics file and compares both compiled descriptors for the
+eBPF RPC and messages, leaving unrelated dashboard RPCs on the local baseline.
+Update the service declaration explicitly if the RPC changes. CI checks the
+same contract and version against one checkout of the producer branch.
+Ordinary `pnpm generate` uses the two committed files offline.
 
 ## Backend selection
 

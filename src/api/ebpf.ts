@@ -5,11 +5,11 @@ import type {
   EBPFBackendSelection,
   EBPFInboundDiagnostics,
   EBPFKernelRuntimeDiagnostics,
-} from "../gen/daemon/started_service_pb";
+} from "../gen/daemon/ebpf_diagnostics_pb";
 import {
   EBPFDiagnosticsResponseSchema,
   type EBPFDiagnosticsResponse,
-} from "../gen/daemon/started_service_pb";
+} from "../gen/daemon/ebpf_diagnostics_pb";
 import type { DelayTone } from "./format";
 
 export const SUPPORTED_EBPF_SCHEMA_VERSION = 40;

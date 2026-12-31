@@ -3,6 +3,7 @@ inputs:
   - directory: proto
     paths:
       - proto/daemon/started_service.proto
+      - proto/daemon/ebpf_diagnostics.proto
 plugins:
   - local: protoc-gen-es
     out: src/gen

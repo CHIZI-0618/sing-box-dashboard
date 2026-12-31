@@ -46,7 +46,7 @@ import type {
   EBPFInboundDiagnostics,
   EBPFKernelRuntimeDiagnostics,
   EBPFMapDiagnostics,
-} from "../gen/daemon/started_service_pb";
+} from "../gen/daemon/ebpf_diagnostics_pb";
 import { ToolsPageHeader } from "./ToolsView";
 import styles from "./EBPFView.module.css";
 

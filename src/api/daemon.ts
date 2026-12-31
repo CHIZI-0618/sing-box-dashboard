@@ -1,3 +1,4 @@
+import type { EBPFDiagnosticsResponse } from "../gen/daemon/ebpf_diagnostics_pb";
 import type { DescMessage, DescMethodBiDiStreaming } from "@bufbuild/protobuf";
 import type { Client, Transport } from "@connectrpc/connect";
 import { Code, ConnectError, createClient } from "@connectrpc/connect";
@@ -10,7 +11,6 @@ import {
   ConnectionEventType,
   type ConnectionEvents,
   DeprecatedWarning,
-  type EBPFDiagnosticsResponse,
   Group,
   GroupItem,
   LogLevel,

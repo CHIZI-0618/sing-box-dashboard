@@ -6,7 +6,7 @@ import {
   EBPFBackendSelectionSchema,
   EBPFInboundDiagnosticsSchema,
   type EBPFInboundDiagnostics,
-} from "../gen/daemon/started_service_pb";
+} from "../gen/daemon/ebpf_diagnostics_pb";
 import {
   ebpfDiagnosticsJson,
   ebpfSelectedBackend,
