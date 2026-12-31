@@ -33,8 +33,8 @@ bounded enumeration result instead of treating a missing count as an empty map.
 
 Kernel event loss, userspace queue overflow, pending-deadline overflow, reader
 failure and scan outcomes are independent counters. The kernel loss counter
-requires `cgroupRingbufDropsKnown`; before a watchdog sample or after a failed
-read, display it as unavailable. Historical losses do not by themselves mean
+requires `cgroupRingbufDropsKnown`. The daemon samples it on demand when the
+release observer is active. Display an unavailable reading as unknown. Historical losses do not by themselves mean
 that recovery is currently failing. Compare only samples from the same inbound
 instance and source, preserving the existing lightweight/deep distinction.
 
@@ -45,3 +45,10 @@ metadata, recovery loss distinctions and missing measurements. Run `pnpm test`,
 `pnpm lint`, `pnpm lint:css` and `pnpm build` after changing the schema or view.
 Generated TypeScript bindings remain build outputs rather than checked-in
 sources.
+
+## UDP queue pressure
+
+`queueCapacity` is zero for byte-based queues. Show only the packet count in
+that case. `queueByteCapacity` reports the current backlog threshold. It may
+fall below queued bytes during memory pressure because existing packets are
+retained and an empty session may still receive a packet within hard limits.

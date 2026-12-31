@@ -216,6 +216,7 @@ export const EBPF_MESSAGE_KEYS = [
   "in flight",
   "NAT queue depth",
   "NAT queued bytes",
+  "NAT backlog threshold",
   "UDP runtime",
   "UDP state",
   "UDP active sessions",

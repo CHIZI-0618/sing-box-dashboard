@@ -1093,12 +1093,17 @@ function UDPRuntime(props: {
           />
           <DataLine
             label={t("NAT queue depth")}
-            value={`${nat.queueDepth} / ${nat.queueCapacity}`}
+            value={nat.queueCapacity > 0n ? `${nat.queueDepth} / ${nat.queueCapacity}` : formatCount(nat.queueDepth, language)}
             mono
           />
           <DataLine
             label={t("NAT queued bytes")}
-            value={`${formatMemoryBytes(nat.queueBytes)} / ${formatMemoryBytes(nat.queueByteCapacity)}`}
+            value={formatMemoryBytes(nat.queueBytes)}
+            mono
+          />
+          <DataLine
+            label={t("NAT backlog threshold")}
+            value={formatMemoryBytes(nat.queueByteCapacity)}
             mono
           />
           <CounterLine
