@@ -2,6 +2,12 @@
 
 Web dashboard for sing-box.
 
+## eBPF diagnostics in this fork
+
+Use the [local build and connection guide](docs/ebpf-diagnostics.md) with
+the matching [sing-box branch](https://github.com/CHIZI-0618/sing-box/tree/ebpf-inbound).
+The public instance below belongs to the upstream project.
+
 ## Public instance
 
 http://sing-box-dashboard.sagernet.org

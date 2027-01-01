@@ -1,6 +1,46 @@
 # eBPF diagnostics
 
-The dashboard consumes sing-box diagnostics schema 40. The vendored
+## Connect to sing-box
+
+Use the `dev` branch of this dashboard with the `ebpf-inbound` branch of
+sing-box. This revision expects **diagnostics schema 40**.
+
+1. Clone with submodules or run `git submodule update --init --recursive`
+   in a fresh checkout. Use the Node and pnpm versions in the CI workflow
+   and `package.json`. Run the following from the dashboard root.
+
+   ```sh
+   pnpm install --frozen-lockfile
+   pnpm generate
+   pnpm build
+   ```
+
+2. Set `dashboard.enabled` to `true` on the sing-box API service. Set
+   `dashboard.path` to the absolute path of the built `dist` directory
+   containing `index.html`. The default archive points to upstream.
+3. Open `/dashboard/` on that API listener, for example
+   `http://127.0.0.1:9090/dashboard/`. Connect to the configured API
+   address and use its secret if authentication is enabled. Keep secrets
+   out of screenshots, logs and issue reports.
+
+Check the same listener using `sing-box api ebpf --url http://127.0.0.1:9090`
+with `BOX_API_SECRET` set when required. A supported schema with an empty
+inbound list means no eBPF inbound was reported. A schema mismatch requires
+matching server and dashboard revisions. Check the loaded assets and API
+endpoint before interpreting diagnostics. Request deep inspection only
+when investigating owned kernel resources. An ordinary snapshot may omit
+occupancy.
+
+## Updating the wire contract
+
+From the dashboard root, compare with a sibling sing-box checkout without
+modifying the vendored files:
+
+```sh
+pnpm exec python3 scripts/check-ebpf.py ../sing-box
+```
+
+The vendored
 `proto/daemon/started_service.proto` imports `daemon/ebpf_diagnostics.proto`.
 Run `pnpm generate:dev` with a sibling sing-box checkout on ebpf-inbound.
 It copies the diagnostics file and compares both compiled descriptors for the
@@ -34,7 +74,8 @@ bounded enumeration result instead of treating a missing count as an empty map.
 Kernel event loss, userspace queue overflow, pending-deadline overflow, reader
 failure and scan outcomes are independent counters. The kernel loss counter
 requires `cgroupRingbufDropsKnown`. The daemon samples it on demand when the
-release observer is active. Display an unavailable reading as unknown. Historical losses do not by themselves mean
+release observer is active. Display an unavailable reading as unknown.
+Historical losses do not by themselves mean
 that recovery is currently failing. Compare only samples from the same inbound
 instance and source, preserving the existing lightweight/deep distinction.
 
@@ -42,7 +83,7 @@ instance and source, preserving the existing lightweight/deep distinction.
 
 `src/api/ebpf.test.ts` includes protobuf fixtures for selection evidence, map
 metadata, recovery loss distinctions and missing measurements. Run `pnpm test`,
-`pnpm lint`, `pnpm lint:css` and `pnpm build` after changing the schema or view.
+`pnpm lint`, `pnpm lint:css`, `pnpm check:locales` and `pnpm build` after changing the schema or view.
 Generated TypeScript bindings remain build outputs rather than checked-in
 sources.
 
@@ -52,3 +93,13 @@ sources.
 that case. `queueByteCapacity` reports the current backlog threshold. It may
 fall below queued bytes during memory pressure because existing packets are
 retained and an empty session may still receive a packet within hard limits.
+
+The hard limits remain 208 KiB per session and 32 MiB per service. The
+backlog threshold per service is normally 32 MiB, 16 MiB under warning
+pressure and zero under critical pressure. Sum independent services when
+comparing the display with one service's threshold.
+
+Before merging a change, exercise an empty response, an incompatible schema,
+a failed release-loss sample, a changed source ID and an uncollected deep
+snapshot. Compare the producer and benchmark fixtures using the
+[shared integration checklist](https://github.com/CHIZI-0618/sing-ebpf/blob/dev/docs/integrations/sing-box.md#diagnostics).
