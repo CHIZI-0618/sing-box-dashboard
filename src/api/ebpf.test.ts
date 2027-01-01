@@ -20,7 +20,6 @@ import {
   ebpfHealthChanged,
   counterRate,
   ebpfTCDegradation,
-  ebpfDiagnosticsSchemaVersion,
   SUPPORTED_EBPF_SCHEMA_VERSION,
   ebpfStateTone,
   occupancyPercent,
@@ -71,7 +70,7 @@ describe("eBPF diagnostics helpers", () => {
   });
 
   it("round-trips selection evidence, map metadata and independent recovery losses", () => {
-    const fixture = create(EBPFDiagnosticsResponseSchema, { schemaVersion: 40, inbounds: [{
+    const fixture = create(EBPFDiagnosticsResponseSchema, { schemaVersion: SUPPORTED_EBPF_SCHEMA_VERSION, inbounds: [{
       selections: { "tc.udp_listener": { requested: "sockmap", probed: "pass", verified: true, selected: "direct", stage: "registration",
         fallbackAttempts: [{ candidate: "sockmap", stage: "registration", reason: "rejected" }] } },
       recovery: { cgroupRingbufDropsKnown: true, cgroupRingbufDrops: 2n, cgroupQueueOverflows: 3n, cgroupDeadlineOverflows: 4n, cgroupReaderFailures: 5n,
@@ -334,23 +333,13 @@ describe("eBPF diagnostics helpers", () => {
   it("keeps return failures historical until their counters increase", () => {
     const previous = inboundSample({ instanceID: "first", state: "normal", counters: { tcReturnConflicts: 4n } });
     expect(ebpfTCDegradation(previous, previous)).toEqual({ failures: 4n, recentFailures: 0n, active: false, available: true });
-    const current = inboundSample({ instanceID: "first", state: "normal", counters: { tcReturnConflicts: 5n, tcReturnLookupFailures: 1n } });
-    expect(ebpfTCDegradation(current, previous)).toEqual({ failures: 6n, recentFailures: 2n, active: true, available: true });
-  });
-
-  it("uses the response diagnostics schema version", () => {
-    const current = create(EBPFDiagnosticsResponseSchema, {
-      schemaVersion: 14,
-    });
-    expect(ebpfDiagnosticsSchemaVersion(current)).toBe(14);
-
-    expect(ebpfDiagnosticsSchemaVersion(create(EBPFDiagnosticsResponseSchema))).toBe(0);
-    expect(SUPPORTED_EBPF_SCHEMA_VERSION).toBe(40);
+    const current = inboundSample({ instanceID: "first", state: "normal", counters: { tcReturnConflicts: 5n, tcReturnFlowMissing: 1n, tcReturnGenerationMismatch: 2n, tcReturnFragmentMissing: 3n, tcReturnFragmentExpired: 4n } });
+    expect(ebpfTCDegradation(current, previous)).toEqual({ failures: 15n, recentFailures: 11n, active: true, available: true });
   });
 
   it("exports reply congestion and oversized losses independently", () => {
     const diagnostics = create(EBPFDiagnosticsResponseSchema, {
-      schemaVersion: 32,
+      schemaVersion: SUPPORTED_EBPF_SCHEMA_VERSION,
       inbounds: [inboundSample({ udp: {
         receive: [{ listener: "socket_assign/udp4", groEnabled: true, readBuffer: 8_388_608n, kernelDrops: 2n, groSegments: 7n }],
         nat: { sendBusyDrops: 7n, sendTooLargeDrops: 9n, queueDrops: 3n },

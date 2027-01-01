@@ -69,7 +69,6 @@ const FAILURE_COUNTERS: CounterKey[] = [
   "tcAssignmentUpdateFailures",
   "tcReturnUpdateFailures",
   "tcReturnConflicts",
-  "tcReturnLookupFailures",
   "tcReturnFlowMissing",
   "tcReturnGenerationMismatch",
   "tcReturnFragmentMissing",
@@ -429,24 +428,6 @@ function InboundSection(props: {
                 value={inbound.selfBypass?.attachment || "-"}
                 mono
               />
-              {inbound.selfBypass?.fallbackReason && (
-                <DataLine
-                  label={t("Self-bypass fallback")}
-                  value={inbound.selfBypass?.fallbackReason}
-                  mono
-                />
-              )}
-              {(inbound.selfBypass?.fallbackAttempts.length ?? 0) > 0 && (
-                <details className={styles.counterDetails}>
-                  <summary>{t("Self-bypass fallback attempts")}</summary>
-                  <div className={styles.counterBody}>
-                    {inbound.selfBypass?.fallbackAttempts.map((attempt, index) => (
-                      <DataLine key={index} label={`${attempt.candidate} · ${attempt.stage}`}
-                        value={`${attempt.reason}${attempt.detail ? `: ${attempt.detail}` : ""}`} mono />
-                    ))}
-                  </div>
-                </details>
-              )}
               {showSelfBypassReclaimActivity && (
                 <>
                   <DataLine
@@ -1093,7 +1074,7 @@ function UDPRuntime(props: {
           />
           <DataLine
             label={t("NAT queue depth")}
-            value={nat.queueCapacity > 0n ? `${nat.queueDepth} / ${nat.queueCapacity}` : formatCount(nat.queueDepth, language)}
+            value={formatCount(nat.queueDepth, language)}
             mono
           />
           <DataLine

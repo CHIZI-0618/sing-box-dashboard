@@ -12,7 +12,7 @@ import {
 } from "../gen/daemon/ebpf_diagnostics_pb";
 import type { DelayTone } from "./format";
 
-export const SUPPORTED_EBPF_SCHEMA_VERSION = 40;
+export const SUPPORTED_EBPF_SCHEMA_VERSION = 41;
 
 /** A successful feature probe alone never identifies a running backend. */
 export function ebpfSelectedBackend(selection: EBPFBackendSelection | undefined): string | null {
@@ -24,7 +24,7 @@ export function comparableEBPFSample(current: EBPFInboundDiagnostics, previous?:
 }
 
 export function ebpfCounterSourceAvailable(inbound: EBPFInboundDiagnostics | undefined, source: string): boolean {
-  return inbound !== undefined && !(inbound.counterSamples ?? []).some((sample) => sample.source === source && !sample.available);
+  return inbound !== undefined && !inbound.counterSamples.some((sample) => sample.source === source && !sample.available);
 }
 
 function counterSource(key: keyof EBPFCounters): string {
@@ -52,10 +52,6 @@ export function ebpfPreviousCounter(current: EBPFInboundDiagnostics, previous: E
 
 export function ebpfCounterObservedAt(current: EBPFInboundDiagnostics, key: keyof EBPFCounters): bigint {
   return current.counterSamples.find((sample) => sample.source === counterSource(key))?.observedAt ?? current.observedAt;
-}
-
-export function ebpfDiagnosticsSchemaVersion(diagnostics: EBPFDiagnosticsResponse): number {
-  return diagnostics.schemaVersion;
 }
 
 export function ebpfDiagnosticsJson(diagnostics: EBPFDiagnosticsResponse): string {
@@ -115,7 +111,10 @@ const TC_DEGRADATION_COUNTERS: (keyof EBPFCounters)[] = [
   "tcAssignmentUpdateFailures",
   "tcReturnUpdateFailures",
   "tcReturnConflicts",
-  "tcReturnLookupFailures",
+  "tcReturnFlowMissing",
+  "tcReturnGenerationMismatch",
+  "tcReturnFragmentMissing",
+  "tcReturnFragmentExpired",
   "rewriteFailures",
   "sharedReconcileFailures",
   "recoveryFailures",
@@ -148,7 +147,7 @@ export function ebpfTCDegradation(
   return {
     failures,
     recentFailures,
-    available: !(inbound.counterSamples ?? []).some((sample) => !sample.available),
+    available: !inbound.counterSamples.some((sample) => !sample.available),
     active:
       recentFailures > 0n ||
       inbound.tc?.requiresRebuild ||
@@ -255,7 +254,7 @@ export function ebpfInboundHealth(inbound: EBPFInboundDiagnostics): EBPFHealthKi
   if (inbound.state !== "normal") return "degraded";
   if (inbound.recovery?.currentIssue) return "degraded";
   if (!ebpfRuntimeGroupsAvailable(inbound)) return "unverified";
-  if ((inbound.counterSamples ?? []).some((sample) => !sample.available)) return "unverified";
+  if (inbound.counterSamples.some((sample) => !sample.available)) return "unverified";
   return pressure === "clear" ? "healthy" : "unverified";
 }
 
@@ -270,7 +269,7 @@ export function ebpfTimelineHealth(inbound: EBPFInboundDiagnostics, previous?: E
   const current = ebpfInboundHealth(inbound);
   if (current === "unverified" && (previous === "map_pressure" ||
       (previous === "healthy" && ebpfRuntimeGroupsAvailable(inbound) &&
-        !(inbound.counterSamples ?? []).some((sample) => !sample.available)))) return previous;
+        !inbound.counterSamples.some((sample) => !sample.available)))) return previous;
   return current;
 }
 

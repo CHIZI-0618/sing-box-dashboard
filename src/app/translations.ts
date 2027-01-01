@@ -119,8 +119,6 @@ export const EBPF_MESSAGE_KEYS = [
   "Self-bypass decision",
   "Self-bypass attachment",
   "Self-bypass cleanup",
-  "Self-bypass fallback",
-  "Self-bypass fallback attempts",
   "Self-bypass producer",
   "Self-bypass reclaim",
   "Self-bypass reclaim activity",

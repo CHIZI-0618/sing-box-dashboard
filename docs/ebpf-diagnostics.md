@@ -3,7 +3,7 @@
 ## Connect to sing-box
 
 Use the `dev` branch of this dashboard with the `ebpf-inbound` branch of
-sing-box. This revision expects **diagnostics schema 40**.
+sing-box. This revision expects **diagnostics schema 41**.
 
 1. Clone with submodules or run `git submodule update --init --recursive`
    in a fresh checkout. Use the Node and pnpm versions in the CI workflow
@@ -87,10 +87,13 @@ metadata, recovery loss distinctions and missing measurements. Run `pnpm test`,
 Generated TypeScript bindings remain build outputs rather than checked-in
 sources.
 
+Self-bypass fallback history is recorded once in `selections["self.self_bypass"]`.
+The TC health summary counts each missing flow, generation mismatch, missing
+fragment and expired fragment once.
+
 ## UDP queue pressure
 
-`queueCapacity` is zero for byte-based queues. Show only the packet count in
-that case. `queueByteCapacity` reports the current backlog threshold. It may
+`queueDepth` counts packets. `queueByteCapacity` reports the current backlog threshold. It may
 fall below queued bytes during memory pressure because existing packets are
 retained and an empty session may still receive a packet within hard limits.
 
